@@ -107,19 +107,16 @@ func (a *App) sshBrowse(ctx context.Context, p string) (any, error) {
 	return ag.List(p)
 }
 
-// SuggestLocal guesses where this computer reaches a NAS folder over SMB:
-// the share name is the UniFi drive name or the last path element.
+// SuggestLocal guesses where this computer reaches a NAS folder over SMB
+// (\\host\share\sub on Windows, /Volumes/share/sub on a Mac).
 func SuggestLocal(host, nasPath string) string {
-	name := path.Base(nasPath)
-	if strings.HasSuffix(nasPath, "/.data") {
-		name = path.Base(path.Dir(nasPath))
-	}
+	share, sub := remote.ShareOf(nasPath)
 	switch runtime.GOOS {
 	case "windows":
-		return `\\` + host + `\` + name
+		return strings.Join(append([]string{`\\` + host, share}, sub...), `\`)
 	case "darwin":
-		p := "/Volumes/" + name
-		if _, err := os.Stat(p); err == nil {
+		p := path.Join(append([]string{"/Volumes", share}, sub...)...)
+		if _, err := os.Stat(path.Join("/Volumes", share)); err == nil {
 			return p
 		}
 		return ""

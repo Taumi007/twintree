@@ -370,9 +370,9 @@ function renderShares(shares) {
   const have = new Set(state.settings.remote_roots.map((r) => r.nas));
   $('#ssh-shares').innerHTML = shares.length ? `
     <p class="muted" style="margin-top:12px">Gefundene Freigaben – zum Hinzufügen anklicken:</p>
-    <div class="row">${shares.map((x, i) => `<button class="small" data-share="${i}" ${have.has(x.path) ? 'disabled' : ''}>
+    <div class="row">${shares.map((x, i) => `<button class="small" data-share="${i}" title="${h(x.path)}" ${have.has(x.path) ? 'disabled' : ''}>
       ${have.has(x.path) ? '✓ ' : '+ '}${h(x.name)}</button>`).join('')}</div>`
-    : '<p class="muted">Keine Freigaben automatisch gefunden – bitte über „Ordner auf der NAS durchsuchen“ wählen.</p>';
+    : '<p class="muted">Keine Freigaben automatisch gefunden – bitte über „Ordner auf der NAS durchsuchen“ wählen. Auf der UNAS liegen sie unter <code>/volume/…/.srv/.unifi-drive/</code>; dafür muss der SSH-Benutzer root sein.</p>';
   for (const b of document.querySelectorAll('[data-share]')) {
     b.onclick = async () => { await addRemoteRoot(shares[b.dataset.share].path); renderShares(shares); };
   }

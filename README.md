@@ -142,7 +142,10 @@ Terabyte nur wenige MB. Das ist der richtige Weg über VPN.
    Fingerabdruck, den du bestätigst; twintree merkt ihn sich und warnt, falls
    sich später ein anderes Gerät meldet.
 3. twintree findet die Freigaben selbst (UniFi UNAS, TrueNAS, Synology) –
-   anklicken, oder über „Ordner auf der NAS durchsuchen …“ wählen.
+   anklicken, oder über „Ordner auf der NAS durchsuchen …“ wählen. Auf der
+   UNAS liegen geteilte Laufwerke unter
+   `/volume/<ID>/.srv/.unifi-drive/Shared_Drive/.data/<Laufwerk>`, persönliche
+   unter `/volume/<ID>/.srv/.unifi-drive/<Benutzer>/.data`.
 4. **Netzwerkpfad** je Ordner eintragen, z. B. `\\unas\Fotos` (Windows) oder
    `/Volumes/Fotos` (Mac). Den braucht twintree nur fürs Aufräumen: Verschoben
    wird über die Freigabe, damit Rechte und Besitzer stimmen. Ohne Netzwerkpfad
@@ -163,7 +166,7 @@ scp twintree-linux-arm64 root@unas:/root/twintree
 ```
 
 ```bash
-ssh root@unas "chmod +x /root/twintree && /root/twintree scan -workers 8 -o /root/nas.json.gz /volume/<ID>/.srv/.unifi-drive/Fotos/.data"
+ssh root@unas "chmod +x /root/twintree && /root/twintree scan -workers 8 -o /root/nas.json.gz /volume/<ID>/.srv/.unifi-drive/Shared_Drive/.data/Fotos"
 ```
 
 ```bash
