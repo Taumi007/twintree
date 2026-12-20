@@ -73,6 +73,33 @@ func Serve(ctx context.Context, a *App, port int, ready func(url string)) error 
 		return a.saveSettings(s)
 	})
 	api("GET /api/browse", func(r *http.Request) (any, error) { return browse(r.URL.Query().Get("path")) })
+	api("POST /api/ssh/connect", func(r *http.Request) (any, error) {
+		var d struct {
+			Password string `json:"password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+			return nil, err
+		}
+		return a.sshConnect(r.Context(), d.Password)
+	})
+	api("POST /api/ssh/trust", func(r *http.Request) (any, error) {
+		var d struct {
+			Fingerprint string `json:"fingerprint"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+			return nil, err
+		}
+		return ok(a.sshTrust(d.Fingerprint))
+	})
+	api("GET /api/ssh/browse", func(r *http.Request) (any, error) {
+		return a.sshBrowse(r.Context(), r.URL.Query().Get("path"))
+	})
+	api("GET /api/ssh/suggest", func(r *http.Request) (any, error) {
+		a.mu.Lock()
+		host := a.settings.SSH.Host
+		a.mu.Unlock()
+		return map[string]string{"local": SuggestLocal(host, r.URL.Query().Get("path"))}, nil
+	})
 	api("POST /api/scan", func(r *http.Request) (any, error) { return ok(a.startJob("scan", a.runScan)) })
 	api("POST /api/cancel", func(r *http.Request) (any, error) {
 		a.mu.Lock()
@@ -216,6 +243,8 @@ type stateView struct {
 	DataDir     string    `json:"data_dir"`
 	Settings    Settings  `json:"settings"`
 	Defaults    []string  `json:"default_excludes"`
+	Remote      string    `json:"remote"`
+	Connected   bool      `json:"connected"`
 	Job         *job      `json:"job"`
 	JobsDone    int       `json:"jobs_done"`
 	Error       string    `json:"error"`
@@ -247,6 +276,7 @@ func (a *App) state() stateView {
 		j := *a.job
 		v.Job = &j
 	}
+	v.Connected = a.password != "" || a.settings.SSH.KeyFile != ""
 	var tb int64
 	for _, e := range a.trash {
 		tb += e.Bytes
@@ -254,6 +284,7 @@ func (a *App) state() stateView {
 	v.TrashBytes = scan.FormatBytes(tb)
 	if a.idx != nil {
 		v.HasIndex = true
+		v.Remote = a.idx.Remote
 		v.Scanned = a.idx.Created
 		v.Roots = a.idx.Roots
 		v.Files = len(a.idx.Files)
@@ -314,12 +345,44 @@ func (a *App) saveSettings(s Settings) (any, error) {
 		}
 	}
 	s.Excludes = ex
+	if s.Mode != "ssh" {
+		s.Mode = "local"
+	}
+	s.SSH.Host = strings.TrimSpace(s.SSH.Host)
+	s.SSH.User = strings.TrimSpace(s.SSH.User)
+	if s.SSH.User == "" {
+		s.SSH.User = "root"
+	}
+	if s.SSH.Port <= 0 || s.SSH.Port > 65535 {
+		s.SSH.Port = 22
+	}
+	s.SSH.KeyFile = strings.TrimSpace(s.SSH.KeyFile)
+	rr := []RemoteRoot{}
+	seen := map[string]bool{}
+	for _, r := range s.RemoteRoots {
+		r.NAS, r.Local = strings.TrimSpace(r.NAS), strings.TrimSpace(r.Local)
+		if r.NAS != "" && !seen[r.NAS] {
+			seen[r.NAS] = true
+			rr = append(rr, r)
+		}
+	}
+	s.RemoteRoots = rr
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	reanalyze := s.MinSize != a.settings.MinSize || s.Similar != a.settings.Similar || s.MaxPairs != a.settings.MaxPairs
+	if s.SSH.Host != a.settings.SSH.Host || s.SSH.User != a.settings.SSH.User || s.SSH.Port != a.settings.SSH.Port {
+		a.password = "" // another NAS or user: ask again
+	}
+	remap := fmt.Sprint(s.RemoteRoots) != fmt.Sprint(a.settings.RemoteRoots)
 	a.settings = s
-	if reanalyze && a.job == nil {
-		a.analyze()
+	if a.job == nil {
+		if remap && a.idx != nil && a.idx.Remote != "" {
+			if warn := a.remap(); len(warn) > 0 {
+				a.lastMsg = strings.Join(warn, " ")
+			}
+		} else if reanalyze {
+			a.analyze()
+		}
 	}
 	return s, writeJSON(a.path("einstellungen.json"), s)
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/taumi007/twintree/internal/analyze"
 	"github.com/taumi007/twintree/internal/index"
+	"github.com/taumi007/twintree/internal/remote"
 	"github.com/taumi007/twintree/internal/scan"
 )
 
@@ -31,12 +32,26 @@ type Settings struct {
 	Similar            float64  `json:"similar"`
 	MaxPairs           int      `json:"max_pairs"`
 	VerifyContent      bool     `json:"verify_content"`
+
+	// Mode "ssh" scans on the NAS itself instead of over the network.
+	Mode        string        `json:"mode"`
+	SSH         remote.Config `json:"ssh"`
+	RemoteRoots []RemoteRoot  `json:"remote_roots"`
+}
+
+// RemoteRoot is a folder on the NAS and where this computer reaches it
+// (needed to move folders to the trash; empty = not set yet).
+type RemoteRoot struct {
+	NAS   string `json:"nas"`
+	Local string `json:"local"`
 }
 
 func defaultSettings() Settings {
 	return Settings{
 		Workers: 4, Walkers: 16, UseDefaultExcludes: true,
 		MinSize: "1MB", Similar: 0.5, MaxPairs: 500,
+		Mode: "local", SSH: remote.Config{User: "root", Port: 22},
+		Roots: []string{}, Excludes: []string{}, RemoteRoots: []RemoteRoot{},
 	}
 }
 
@@ -89,6 +104,10 @@ type App struct {
 	pinfo  []pairInfo
 	byPath map[string]int // display path -> folder id
 
+	known     remote.KnownHosts
+	password  string // SSH password, only in memory
+	pendingFP string // fingerprint shown to the user, waiting for trust
+
 	job      *job
 	jobsDone int // counts finished jobs, so the page never misses one
 	lastErr  string
@@ -109,6 +128,16 @@ func New(dir, version string) (*App, error) {
 	}
 	if a.settings.Excludes == nil {
 		a.settings.Excludes = []string{}
+	}
+	if a.settings.RemoteRoots == nil {
+		a.settings.RemoteRoots = []RemoteRoot{}
+	}
+	if a.settings.Mode == "" {
+		a.settings.Mode = "local"
+	}
+	readJSON(a.path("ssh_known_hosts.json"), &a.known)
+	if a.known == nil {
+		a.known = remote.KnownHosts{}
 	}
 	readJSON(a.path("auswahl.json"), &a.decisions)
 	readJSON(a.path("papierkorb.json"), &a.trash)
@@ -262,6 +291,9 @@ func (a *App) runScan(ctx context.Context, j *job) error {
 	st := a.settings
 	prev := a.idx
 	a.mu.Unlock()
+	if st.Mode == "ssh" {
+		return a.runRemoteScan(ctx, j, st)
+	}
 	if len(st.Roots) == 0 {
 		return errors.New("bitte zuerst mindestens einen Ordner hinzufügen")
 	}

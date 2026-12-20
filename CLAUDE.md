@@ -7,8 +7,17 @@
   (walk + staged hashing), `internal/analyze` (folder tree, duplicate groups,
   similar pairs, diffs), `internal/report` (HTML/CSV), `internal/ui` (local
   web interface: server on 127.0.0.1 with a per-start token, plain ES module
-  frontend in `internal/ui/static`, no build step), `main.go` (CLI; no
-  arguments starts the UI).
+  frontend in `internal/ui/static`, no build step), `internal/remote` (SSH
+  mode: uploads the Linux build to the NAS, runs `scan` there, downloads the
+  index; `agent-ls`/`agent-shares` are hidden subcommands run on the NAS),
+  `main.go` (CLI; no arguments starts the UI).
+- SSH mode: desktop release builds embed the gzipped Linux builds
+  (`-tags embedremote`, files in `internal/remote/bin/`, made by the workflow,
+  git-ignored). A dev build looks for `twintree-linux-<arch>` next to itself.
+  Host keys are trust-on-first-use (`ssh_known_hosts.json`), the password is
+  only kept in memory. Index roots are rewritten to the user's network paths
+  (`RemoteRoots` keep the NAS paths); clean-up always goes through those
+  network paths, never over SSH.
 - Never compare by timestamp: mtime is only a cache key. File identity is
   `index.File.ID()`; unhashed files are unique by construction.
 - The tool never deletes on its own: clean-up renames folders into

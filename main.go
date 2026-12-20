@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/taumi007/twintree/internal/analyze"
 	"github.com/taumi007/twintree/internal/index"
+	"github.com/taumi007/twintree/internal/remote"
 	"github.com/taumi007/twintree/internal/report"
 	"github.com/taumi007/twintree/internal/scan"
 	"github.com/taumi007/twintree/internal/ui"
@@ -113,6 +115,17 @@ func main() {
 			err = cmdReport(args[1:])
 		case "run":
 			err = cmdRun(ctx, args[1:])
+		case "agent-ls": // used by the SSH mode on the NAS
+			path := ""
+			if len(args) > 1 {
+				path = args[1]
+			}
+			var l *remote.Listing
+			if l, err = remote.LocalList(path); err == nil {
+				err = json.NewEncoder(os.Stdout).Encode(l)
+			}
+		case "agent-shares":
+			err = json.NewEncoder(os.Stdout).Encode(remote.LocalShares())
 		case "version", "-version", "--version":
 			fmt.Println("twintree", version)
 		case "help", "-h", "-help", "--help":

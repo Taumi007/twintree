@@ -135,7 +135,14 @@ function renderStart(force) {
       <h2>Ordner durchsuchen</h2>
       <p class="muted">Wähle die Ordner oder Freigaben, die verglichen werden sollen. Mehrere Ordner werden
         auch untereinander verglichen. twintree ändert beim Scannen nichts.</p>
-      <div class="card">
+      <div class="row" style="margin:12px 0">
+        <span class="muted">Wo wird gesucht?</span>
+        <div class="seg" id="mode">
+          <button data-mode="local">Über das Netzwerk</button>
+          <button data-mode="ssh">Direkt auf der NAS (SSH)</button>
+        </div>
+      </div>
+      <div class="card" id="local-card">
         <h3>Ordner</h3>
         <ul class="roots" id="roots"></ul>
         <div class="row">
@@ -143,6 +150,36 @@ function renderStart(force) {
           <button id="root-add">Hinzufügen</button>
           <button id="root-browse">Durchsuchen …</button>
         </div>
+      </div>
+      <div class="card" id="ssh-card">
+        <h3>NAS</h3>
+        <p class="muted">twintree kopiert sich kurz auf die NAS und vergleicht dort direkt auf den Platten. Über das
+          Netzwerk geht nur das Ergebnis (wenige MB). Dafür muss SSH auf der NAS eingeschaltet sein (bei UniFi in den
+          Einstellungen der Konsole; dort legst du auch das Passwort fest, Benutzer ist <code>root</code>).</p>
+        <div class="grid">
+          <label>Adresse der NAS<input type="text" id="ssh-host" value="${h(s.ssh.host)}" placeholder="z. B. 192.168.1.10"></label>
+          <label>Benutzer<input type="text" id="ssh-user" value="${h(s.ssh.user || 'root')}"></label>
+          <label>Passwort (wird nicht gespeichert)<input type="password" id="ssh-pass" autocomplete="off"
+            placeholder="${state.connected ? 'eingegeben – nur zum Ändern neu eintippen' : ''}"></label>
+        </div>
+        <details>
+          <summary>Erweitert</summary>
+          <div class="grid">
+            <label>Port<input type="number" id="ssh-port" value="${s.ssh.port || 22}"></label>
+            <label>Schlüsseldatei statt Passwort (optional)<input type="text" id="ssh-key" value="${h(s.ssh.key_file)}" placeholder="~/.ssh/id_ed25519"></label>
+          </div>
+        </details>
+        <div class="row" style="margin-top:10px">
+          <button class="primary" id="ssh-connect">Verbinden</button>
+          <span class="muted" id="ssh-status"></span>
+        </div>
+        <div id="ssh-shares"></div>
+        <h3 style="margin-top:16px">Ordner auf der NAS</h3>
+        <p class="muted">Zum Aufräumen braucht twintree zusätzlich den Netzwerkpfad, unter dem dein Rechner denselben
+          Ordner erreicht (die verbundene Freigabe). Die Ordner werden dann wie gewohnt über die Freigabe in den
+          Papierkorb verschoben. Ohne Netzwerkpfad kannst du alles ansehen und auswählen, aber nicht aufräumen.</p>
+        <div id="rroots"></div>
+        <div class="row"><button id="ssh-browse">Ordner auf der NAS durchsuchen …</button></div>
       </div>
       <div class="card">
         <h3>Einstellungen</h3>
@@ -177,6 +214,15 @@ function renderStart(force) {
     $('#root-add').onclick = () => addRoot($('#root-input').value);
     $('#root-input').onkeydown = (e) => { if (e.key === 'Enter') addRoot($('#root-input').value); };
     $('#root-browse').onclick = () => openBrowser('');
+    for (const b of document.querySelectorAll('#mode button')) {
+      b.onclick = () => saveWith({ mode: b.dataset.mode });
+    }
+    for (const id of ['ssh-host', 'ssh-user', 'ssh-port', 'ssh-key']) {
+      $('#' + id).addEventListener('change', () => saveWith({}));
+    }
+    $('#ssh-connect').onclick = () => sshConnect();
+    $('#ssh-pass').onkeydown = (e) => { if (e.key === 'Enter') sshConnect(); };
+    $('#ssh-browse').onclick = () => openBrowser('', true);
     for (const id of ['set-min', 'set-sim', 'set-pairs', 'set-verify', 'set-workers', 'set-walkers', 'set-defex', 'set-excludes']) {
       $('#' + id).addEventListener('change', saveSettings);
     }
@@ -195,13 +241,32 @@ function renderStart(force) {
       saveSettings(null, roots);
     };
   }
-  $('#scan').disabled = running || !s.roots.length;
+  const ssh = s.mode === 'ssh';
+  for (const b of document.querySelectorAll('#mode button')) b.classList.toggle('on', b.dataset.mode === s.mode);
+  $('#local-card').classList.toggle('hidden', ssh);
+  $('#ssh-card').classList.toggle('hidden', !ssh);
+  setHTML($('#rroots'), s.remote_roots.length ? `<ul class="roots">${s.remote_roots.map((r, i) => `
+      <li style="flex-wrap:wrap">
+        <span class="path" style="flex:1 1 100%">NAS: ${h(r.nas)}</span>
+        <input type="text" data-local="${i}" value="${h(r.local)}" placeholder="Netzwerkpfad, z. B. \\\\unas\\Fotos oder /Volumes/Fotos">
+        <button class="small" data-rrm="${i}" ${running ? 'disabled' : ''}>Entfernen</button>
+      </li>`).join('')}</ul>` : '<p class="muted">Noch keine Ordner. Verbinde dich und wähle eine Freigabe.</p>');
+  for (const inp of document.querySelectorAll('[data-local]')) {
+    inp.onchange = () => {
+      const rr = s.remote_roots.map((r, i) => i === Number(inp.dataset.local) ? { ...r, local: inp.value } : r);
+      saveWith({ remote_roots: rr });
+    };
+  }
+  for (const b of document.querySelectorAll('[data-rrm]')) {
+    b.onclick = () => saveWith({ remote_roots: s.remote_roots.filter((_, i) => i !== Number(b.dataset.rrm)) });
+  }
+  $('#scan').disabled = running || (ssh ? !s.remote_roots.length : !s.roots.length);
   $('#scan').textContent = state.has_index ? 'Neu scannen' : 'Scan starten';
   $('#scan-hint').textContent = state.has_index
     ? 'Ein neuer Scan liest nur Dateien, die neu sind oder sich geändert haben.' : '';
   setHTML($('#last'), state.has_index ? `
     <div class="card">
-      <h3>Letzter Scan: ${h(new Date(state.scanned).toLocaleString('de-DE'))}</h3>
+      <h3>Letzter Scan: ${h(new Date(state.scanned).toLocaleString('de-DE'))}${state.remote ? ' · auf der NAS ' + h(state.remote) : ''}</h3>
       <p class="path">${state.roots.map(h).join('<br>')}</p>
       <div class="stats">
         <div class="stat"><b>${h(state.bytes)}</b><span>${state.files.toLocaleString('de-DE')} Dateien</span></div>
@@ -231,6 +296,13 @@ function setHTML(el, html) {
 function currentSettings(roots) {
   const s = state.settings;
   return {
+    ...s,
+    ssh: {
+      host: $('#ssh-host').value.trim(),
+      user: $('#ssh-user').value.trim(),
+      port: Number($('#ssh-port').value) || 22,
+      key_file: $('#ssh-key').value.trim(),
+    },
     roots: roots ?? s.roots,
     min_size: $('#set-min').value,
     similar: Number($('#set-sim').value) / 100,
@@ -243,18 +315,73 @@ function currentSettings(roots) {
   };
 }
 
-async function saveSettings(_e, roots) {
+function saveSettings(_e, roots) {
+  return saveWith(roots ? { roots } : {});
+}
+
+async function saveWith(patch) {
   await act(async () => {
     const before = state.settings;
-    const saved = await api('/api/settings', currentSettings(roots));
+    const saved = await api('/api/settings', { ...currentSettings(), ...patch });
     state.settings = saved;
     $('#set-status').textContent = 'Gespeichert.';
     setTimeout(() => { const el = $('#set-status'); if (el) el.textContent = ''; }, 1500);
-    if (before.min_size !== saved.min_size || before.similar !== saved.similar || before.max_pairs !== saved.max_pairs) {
+    if (before.min_size !== saved.min_size || before.similar !== saved.similar || before.max_pairs !== saved.max_pairs ||
+        JSON.stringify(before.remote_roots) !== JSON.stringify(saved.remote_roots)) {
       await loadResults();
     }
     await refresh();
+    renderStart();
   });
+}
+
+// ---------- SSH ----------
+
+async function sshConnect() {
+  await saveWith({});
+  const status = $('#ssh-status');
+  status.textContent = 'Verbinde … (beim ersten Mal wird twintree auf die NAS kopiert)';
+  $('#ssh-connect').disabled = true;
+  try {
+    await act(async () => {
+      let r = await api('/api/ssh/connect', { password: $('#ssh-pass').value });
+      if (r.needs_trust) {
+        const ok = await confirmBox(r.changed ? 'Achtung: Schlüssel der NAS hat sich geändert' : 'NAS zum ersten Mal verbinden',
+          (r.changed
+            ? 'Die NAS meldet sich mit einem anderen Schlüssel als beim letzten Mal. Das ist normal nach einer Neuinstallation oder einem Austausch der NAS – sonst nicht verbinden. '
+            : 'Beim ersten Verbinden zeigt die NAS ihren Fingerabdruck. Er wird gespeichert, damit twintree später merkt, falls sich ein anderes Gerät als deine NAS ausgibt. ') +
+          'Fingerabdruck: ' + r.fingerprint, 'Vertrauen und verbinden');
+        if (!ok) { status.textContent = ''; return; }
+        await api('/api/ssh/trust', { fingerprint: r.fingerprint });
+        r = await api('/api/ssh/connect', { password: '' });
+      }
+      $('#ssh-pass').value = '';
+      status.textContent = r.ok ? '✓ Verbunden.' : '';
+      renderShares(r.shares || []);
+      await refresh();
+    });
+  } finally {
+    $('#ssh-connect').disabled = false;
+    if (status.textContent.startsWith('Verbinde')) status.textContent = '';
+  }
+}
+
+function renderShares(shares) {
+  const have = new Set(state.settings.remote_roots.map((r) => r.nas));
+  $('#ssh-shares').innerHTML = shares.length ? `
+    <p class="muted" style="margin-top:12px">Gefundene Freigaben – zum Hinzufügen anklicken:</p>
+    <div class="row">${shares.map((x, i) => `<button class="small" data-share="${i}" ${have.has(x.path) ? 'disabled' : ''}>
+      ${have.has(x.path) ? '✓ ' : '+ '}${h(x.name)}</button>`).join('')}</div>`
+    : '<p class="muted">Keine Freigaben automatisch gefunden – bitte über „Ordner auf der NAS durchsuchen“ wählen.</p>';
+  for (const b of document.querySelectorAll('[data-share]')) {
+    b.onclick = async () => { await addRemoteRoot(shares[b.dataset.share].path); renderShares(shares); };
+  }
+}
+
+async function addRemoteRoot(nas) {
+  if (state.settings.remote_roots.some((r) => r.nas === nas)) return;
+  const sug = await api('/api/ssh/suggest?path=' + encodeURIComponent(nas)).catch(() => ({ local: '' }));
+  await saveWith({ remote_roots: [...state.settings.remote_roots, { nas, local: sug.local || '' }] });
 }
 
 function addRoot(path) {
@@ -267,26 +394,31 @@ function addRoot(path) {
 // ---------- folder browser ----------
 
 let brPath = '';
+let brRemote = false;
 
-async function openBrowser(path) {
+async function openBrowser(path, remote) {
   const d = $('#browser');
+  brRemote = !!remote;
   await act(async () => {
-    const r = await api('/api/browse?path=' + encodeURIComponent(path));
+    const r = await api((remote ? '/api/ssh/browse?path=' : '/api/browse?path=') + encodeURIComponent(path));
     brPath = r.path;
-    $('#br-path').textContent = r.path || 'Laufwerke und Freigaben';
-    $('#br-take').disabled = !r.path;
+    $('#br-path').textContent = (remote ? 'NAS: ' : '') + (r.path || 'Laufwerke und Freigaben');
+    $('#br-take').disabled = !r.path || (remote && r.path === '/');
+    $('#br-hint').classList.toggle('hidden', remote);
     const items = [];
-    if (r.path) items.push(`<li><button type="button" data-p="${h(r.parent)}">⬆︎ Übergeordneter Ordner</button></li>`);
+    if (r.path && (r.parent || !remote)) items.push(`<li><button type="button" data-p="${h(r.parent)}">⬆︎ Übergeordneter Ordner</button></li>`);
     for (const e of r.dirs) items.push(`<li><button type="button" data-p="${h(e.path)}">📁 ${h(e.name)}</button></li>`);
     if (!r.dirs.length) items.push('<li class="muted" style="padding:8px">Keine Unterordner.</li>');
     $('#br-list').innerHTML = items.join('');
-    for (const b of $('#br-list').querySelectorAll('button')) b.onclick = () => openBrowser(b.dataset.p);
+    for (const b of $('#br-list').querySelectorAll('button')) b.onclick = () => openBrowser(b.dataset.p, brRemote);
     if (!d.open) d.showModal();
   });
 }
 
 $('#browser').addEventListener('close', () => {
-  if ($('#browser').returnValue === 'take' && brPath) addRoot(brPath);
+  if ($('#browser').returnValue !== 'take' || !brPath) return;
+  if (brRemote) addRemoteRoot(brPath);
+  else addRoot(brPath);
 });
 
 // ---------- copies ----------
@@ -479,7 +611,9 @@ async function renderCleanup(showResults) {
         <label class="check"><input type="checkbox" id="c-verify" ${state.settings.verify_content ? 'checked' : ''}>
           <span>Inhalt vorher komplett prüfen <span class="muted">(langsamer, liest beide Kopien ganz)</span></span></label>
         ${doable.map(planRow).join('')}
-      </div>` : `<p class="empty">Nichts ausgewählt. Wähle unter „Kopien“ oder „Versionen“, was bleiben soll.</p>`}
+      </div>` : skipped.length
+      ? '<p class="empty">Die Auswahl kann gerade nicht verschoben werden – die Gründe stehen unten.</p>'
+      : '<p class="empty">Nichts ausgewählt. Wähle unter „Kopien“ oder „Versionen“, was bleiben soll.</p>'}
     ${skipped.length ? `<div class="card"><h3>Wird nicht verschoben (${skipped.length})</h3>${skipped.map(planRow).join('')}</div>` : ''}`;
   const verify = $('#c-verify');
   if (verify) verify.onchange = () => act(async () => {

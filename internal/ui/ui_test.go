@@ -191,3 +191,18 @@ func TestPurgeOnlyInsideTrash(t *testing.T) {
 		t.Fatal("purge outside the trash folder was allowed")
 	}
 }
+
+func TestMigrateDecisionsToNetworkPath(t *testing.T) {
+	a, _ := New(t.TempDir(), "test")
+	nas := "/volume/x/.srv/.unifi-drive/Daten/.data"
+	a.decisions.Groups[nas+"/Backup/Fotos\n"+nas+"/Fotos"] = nas + "/Fotos"
+	a.decisions.Pairs[nas+"/Projekt_v1\n"+nas+"/Projekt_v2"] = RemoveA
+	a.migrateDecisions([]string{nas}, []string{`\\unas\Daten`})
+	want := `\\unas\Daten\Backup\Fotos` + "\n" + `\\unas\Daten\Fotos`
+	if got := a.decisions.Groups[want]; got != `\\unas\Daten\Fotos` {
+		t.Fatalf("groups = %v", a.decisions.Groups)
+	}
+	if a.decisions.Pairs[`\\unas\Daten\Projekt_v1`+"\n"+`\\unas\Daten\Projekt_v2`] != RemoveA {
+		t.Fatalf("pairs = %v", a.decisions.Pairs)
+	}
+}

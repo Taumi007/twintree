@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -48,6 +49,12 @@ type Index struct {
 	Errors   []string  `json:"errors,omitempty"`
 	// HashedBytes is how much content was read in this scan (not cached).
 	HashedBytes int64 `json:"hashed_bytes"`
+	// Remote is the NAS (host) the scan ran on over SSH, RemoteRoots the
+	// roots as paths on the NAS. Roots then hold the paths under which the
+	// same folders are reachable from this computer (or the NAS paths, if
+	// the user has not given one yet).
+	Remote      string   `json:"remote,omitempty"`
+	RemoteRoots []string `json:"remote_roots,omitempty"`
 	// Incomplete marks a scan that was cancelled. Its hashes can be reused
 	// by the next scan, but it cannot be analysed.
 	Incomplete bool `json:"incomplete,omitempty"`
@@ -110,16 +117,25 @@ func Load(path string) (*Index, error) {
 		return nil, err
 	}
 	defer in.Close()
-	zr, err := gzip.NewReader(in)
+	idx, err := Read(in)
 	if err != nil {
-		return nil, fmt.Errorf("%s ist keine twintree-Indexdatei: %w", filepath.Base(path), err)
+		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
+	return idx, nil
+}
+
+// Read decodes an index from the gzip stream Save writes.
+func Read(r io.Reader) (*Index, error) {
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return nil, fmt.Errorf("keine twintree-Indexdatei: %w", err)
 	}
 	var idx Index
 	if err := json.NewDecoder(zr).Decode(&idx); err != nil {
-		return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
+		return nil, err
 	}
 	if idx.Version != FormatVersion {
-		return nil, fmt.Errorf("%s: Indexformat %d wird nicht unterstützt (erwartet %d)", filepath.Base(path), idx.Version, FormatVersion)
+		return nil, fmt.Errorf("Indexformat %d wird nicht unterstützt (erwartet %d)", idx.Version, FormatVersion)
 	}
 	return &idx, nil
 }

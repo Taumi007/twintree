@@ -47,7 +47,7 @@ button.primary { background: var(--accent); color: var(--accent-text); border-co
 button.danger { color: var(--bad); }
 button.small { padding: 4px 10px; min-height: 30px; font-size: 13px; }
 button.big { font-size: 16px; padding: 10px 22px; }
-input[type=text], input[type=number], input[type=search], textarea, select {
+input[type=text], input[type=number], input[type=search], input[type=password], textarea, select {
   font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); }
 input[type=text], input[type=search] { flex: 1; min-width: 200px; }

@@ -129,32 +129,51 @@ System- und Metadaten-Dateien (`.DS_Store`, `._*`, `Thumbs.db`,
 ignoriert. Umlaute in Dateinamen werden zwischen Mac und Windows
 vereinheitlicht, Groß-/Kleinschreibung spielt keine Rolle.
 
-### Direkt auf der NAS (per SSH)
+### Direkt auf der NAS (SSH)
 
-Statt alles übers Netzwerk zu lesen, kann das Programm auf der NAS selbst
-laufen; zurück kommt nur die Indexdatei (wenige MB). Beispiel TrueNAS SCALE
-(Intel/AMD):
+Statt alles über das Netzwerk zu lesen, kann twintree auf der NAS selbst
+vergleichen. Über das Netzwerk geht dann nur das Ergebnis, bei mehreren
+Terabyte nur wenige MB. Das ist der richtige Weg über VPN.
+
+1. SSH auf der NAS einschalten (UniFi: in den Einstellungen der Konsole,
+   dort auch das Passwort festlegen; Benutzer `root`).
+2. In twintree unter **Start** „Direkt auf der NAS (SSH)“ wählen, Adresse und
+   Passwort eingeben, **Verbinden**. Beim ersten Mal zeigt die NAS ihren
+   Fingerabdruck, den du bestätigst; twintree merkt ihn sich und warnt, falls
+   sich später ein anderes Gerät meldet.
+3. twintree findet die Freigaben selbst (UniFi UNAS, TrueNAS, Synology) –
+   anklicken, oder über „Ordner auf der NAS durchsuchen …“ wählen.
+4. **Netzwerkpfad** je Ordner eintragen, z. B. `\\unas\Fotos` (Windows) oder
+   `/Volumes/Fotos` (Mac). Den braucht twintree nur fürs Aufräumen: Verschoben
+   wird über die Freigabe, damit Rechte und Besitzer stimmen. Ohne Netzwerkpfad
+   kannst du alles ansehen und auswählen, aber nicht verschieben. Eine schon
+   getroffene Auswahl bleibt erhalten, wenn du den Pfad später einträgst.
+5. **Scan starten.** Fortschritt und Abbrechen wie gewohnt; ein abgebrochener
+   Scan macht beim nächsten Mal auf der NAS dort weiter.
+
+Was auf der NAS passiert: twintree legt sich im Ordner `~/.twintree` des
+SSH-Benutzers ab (Programm, ca. 9 MB, und der Index). Es liest nur, ändert auf
+der NAS nichts und läuft nur während des Scans. Das Passwort wird nicht
+gespeichert.
+
+Von Hand per Kommandozeile geht es auch:
 
 ```bash
-scp twintree-linux-amd64 admin@truenas:/tmp/twintree
+scp twintree-linux-arm64 root@unas:/root/twintree
 ```
 
 ```bash
-ssh admin@truenas "chmod +x /tmp/twintree && /tmp/twintree scan -workers 8 -o /tmp/nas.json.gz /mnt/pool/daten"
+ssh root@unas "chmod +x /root/twintree && /root/twintree scan -workers 8 -o /root/nas.json.gz /volume/<ID>/.srv/.unifi-drive/Fotos/.data"
 ```
 
 ```bash
-scp admin@truenas:/tmp/nas.json.gz . && twintree report nas.json.gz
+scp root@unas:/root/nas.json.gz . && twintree report nas.json.gz
 ```
-
-Die Pfade im Bericht sind dann die der NAS. Eine bequemere, automatische
-Variante ist geplant.
 
 ## Geplant
 
 - Hinweise auf den neueren Stand aus Dateiinhalten (Aufnahmedatum von Fotos,
   Änderungsdatum in Office- und PDF-Dateien)
-- SSH-Modus, der das Programm selbst auf die NAS kopiert und startet
 
 ## Entwicklung
 

@@ -172,16 +172,36 @@ func idHash(id string) (uint64, uint64) {
 // Display returns the full path of a folder for people.
 func (t *Tree) Display(id int) string {
 	d := t.Dirs[id]
-	root := t.Idx.Roots[d.Root]
-	if d.Path == "" {
+	return JoinDisplay(t.Idx.Roots[d.Root], d.Path)
+}
+
+// JoinDisplay joins a root and a '/' separated relative path the way the
+// root is written (Windows paths with backslashes).
+func JoinDisplay(root, rel string) string {
+	if rel == "" {
 		return root
+	}
+	if strings.Contains(root, `\`) {
+		return strings.TrimRight(root, `\`) + `\` + strings.ReplaceAll(rel, "/", `\`)
+	}
+	return strings.TrimRight(root, "/") + "/" + rel
+}
+
+// SplitDisplay is the inverse of JoinDisplay: if p lies in root, it returns
+// the relative path ('/' separated).
+func SplitDisplay(root, p string) (string, bool) {
+	if p == root {
+		return "", true
 	}
 	sep := "/"
 	if strings.Contains(root, `\`) {
 		sep = `\`
-		return strings.TrimRight(root, sep) + sep + strings.ReplaceAll(d.Path, "/", sep)
 	}
-	return strings.TrimRight(root, sep) + sep + d.Path
+	prefix := strings.TrimRight(root, sep) + sep
+	if !strings.HasPrefix(p, prefix) {
+		return "", false
+	}
+	return strings.ReplaceAll(p[len(prefix):], sep, "/"), true
 }
 
 // IsAncestor reports whether a is a (strict) ancestor of b.

@@ -123,6 +123,9 @@ func (a *App) plan() []PlanItem {
 		it := &items[i]
 		if a.tree.Dirs[it.dir].Parent < 0 {
 			it.Conflict = "Ein durchsuchter Hauptordner wird nie verschoben."
+		} else if a.unmapped(a.tree.Dirs[it.dir].Root) {
+			it.Conflict = "Für diese NAS-Freigabe ist noch kein Netzwerkpfad eingetragen (unter „Start“), " +
+				"über den twintree den Ordner verschieben kann."
 		} else if k, ok := holdsKept[it.dir]; ok {
 			it.Conflict = "Enthält " + a.tree.Display(k) + ", der behalten werden soll."
 		}
@@ -334,7 +337,7 @@ func moveToTrash(root, rel, batch string) (TrashEntry, error) {
 		return TrashEntry{}, fmt.Errorf("verschieben fehlgeschlagen: %w", err)
 	}
 	// Parent folders left empty by the move go too (restore recreates them).
-	removeEmptyUp(filepath.Dir(src), root)
+	removeEmptyUp(filepath.Dir(src), filepath.Clean(root))
 	return TrashEntry{
 		ID: batch + "|" + src, Original: src, Trash: dst, TrashTop: top,
 		Root: root, Moved: time.Now(),
