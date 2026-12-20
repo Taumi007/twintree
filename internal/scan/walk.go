@@ -28,6 +28,10 @@ var DefaultExcludes = []string{
 	"~$*", ".~lock.*",
 }
 
+// TrashDir is where twintree moves folders the user chose to remove. It is
+// never scanned.
+const TrashDir = "_twintree_Papierkorb"
+
 type matcher []string
 
 func newMatcher(patterns []string) matcher {

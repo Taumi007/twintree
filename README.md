@@ -63,16 +63,40 @@ Kommandozeile liegen die Programme im Unterordner `bin`.
 
 ## Benutzung
 
-### Einfach: Doppelklick
+### Bedienoberfläche (Doppelklick)
 
-Programm starten, die Ordner ins Fenster ziehen (oder den Pfad eintippen),
-leere Zeile = los. Am Ende öffnet sich der Bericht im Browser. Index, Bericht
-und eine CSV-Liste liegen im Ordner `twintree` in deinem Benutzerordner.
+Programm starten (Mac: `twintree starten.command`). Es öffnet sich ein
+Fenster mit der Adresse und der Browser mit der Bedienoberfläche. Das Fenster
+bitte offen lassen, solange du arbeitest.
+
+| Bereich | Was du dort machst |
+|---|---|
+| **Start** | Ordner oder Freigaben hinzufügen (eintippen oder „Durchsuchen …“), Einstellungen ändern, Scan starten und abbrechen. Ein neuer Scan liest nur, was sich geändert hat. |
+| **Kopien** | Je Gruppe auswählen, welcher Ordner bleibt. „Vorschläge übernehmen“ wählt überall den Ordner, dessen Name am wenigsten nach Kopie/Backup aussieht. |
+| **Versionen** | Bei ähnlichen Ordnern: beide behalten, A oder B entfernen, Unterschiede ansehen. Hat die entfernte Seite eigene Dateien, wird davor gewarnt. |
+| **Aufräumen** | Übersicht aller ausgewählten Ordner und Start des Verschiebens. |
+| **Papierkorb** | Verschobene Ordner wiederherstellen oder endgültig löschen. |
+
+Unten gibt es den Bericht als HTML- und CSV-Datei und den Knopf „Beenden“.
+
+**So sicher ist das Aufräumen:**
+- Nichts wird gelöscht. Ordner werden nur in `_twintree_Papierkorb` auf
+  derselben Freigabe verschoben. Das geht sofort und lässt sich rückgängig
+  machen. Endgültig gelöscht wird erst im Papierkorb, nach Rückfrage.
+- Ein Ordner, der behalten werden soll (oder einen solchen enthält), wird nie
+  verschoben, ebenso keiner der durchsuchten Hauptordner.
+- Vor jedem Verschieben prüft twintree, ob beide Ordner noch so aussehen wie
+  beim Scan (Anzahl und Größe der Dateien). Auf Wunsch wird der Inhalt
+  zusätzlich komplett neu verglichen. Hat sich etwas geändert, bleibt der
+  Ordner, wo er ist.
+
+Scan, Einstellungen, Auswahl und Papierkorb-Liste liegen im Ordner `twintree`
+in deinem Benutzerordner und bleiben zwischen den Starts erhalten.
 
 Freigaben vorher verbinden:
-- Windows: Pfad wie `\\truenas\daten` (oder ein Laufwerksbuchstabe)
+- Windows: Pfad wie `\\truenas\daten` eintippen (oder ein Laufwerksbuchstabe)
 - Mac: im Finder *Gehe zu → Mit Server verbinden* `smb://truenas/daten`,
-  danach ist sie unter `/Volumes/daten`
+  danach ist sie unter `/Volumes/daten` (auch über „Durchsuchen …“)
 
 ### Kommandozeile
 
@@ -128,9 +152,6 @@ Variante ist geplant.
 
 ## Geplant
 
-- Weboberfläche zum Auswählen, welche Kopie bleibt, mit Verschieben der
-  übrigen in einen Papierkorb-Ordner (rückgängig machbar, mit erneuter
-  Prüfung vor dem Verschieben)
 - Hinweise auf den neueren Stand aus Dateiinhalten (Aufnahmedatum von Fotos,
   Änderungsdatum in Office- und PDF-Dateien)
 - SSH-Modus, der das Programm selbst auf die NAS kopiert und startet

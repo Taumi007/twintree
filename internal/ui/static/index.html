@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>twintree</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <span class="logo">twintree</span>
+    <nav id="tabs">
+      <button data-tab="start" class="active">Start</button>
+      <button data-tab="copies">Kopien <span class="count" id="n-groups"></span></button>
+      <button data-tab="versions">Versionen <span class="count" id="n-pairs"></span></button>
+      <button data-tab="cleanup">Aufräumen <span class="count" id="n-plan"></span></button>
+      <button data-tab="trash">Papierkorb <span class="count" id="n-trash"></span></button>
+    </nav>
+  </div>
+  <div id="jobbar" class="jobbar hidden">
+    <span class="spinner"></span><span id="jobtext"></span>
+    <button id="cancel" class="small">Abbrechen</button>
+  </div>
+</header>
+<main>
+  <div id="notice" class="notice hidden"></div>
+  <section id="tab-start"></section>
+  <section id="tab-copies" class="hidden"></section>
+  <section id="tab-versions" class="hidden"></section>
+  <section id="tab-cleanup" class="hidden"></section>
+  <section id="tab-trash" class="hidden"></section>
+</main>
+<footer>
+  <span id="version"></span>
+  <span class="spacer"></span>
+  <a id="exp-html" href="#">Bericht (HTML)</a>
+  <a id="exp-csv" href="#">Liste (CSV)</a>
+  <button id="quit" class="small">Beenden</button>
+</footer>
+<dialog id="browser">
+  <form method="dialog">
+    <h3>Ordner auswählen</h3>
+    <p class="muted" id="br-path"></p>
+    <ul id="br-list" class="brlist"></ul>
+    <p class="muted">Netzwerkfreigaben unter Windows bitte als Pfad eintippen, z. B. <code>\\truenas\daten</code>.</p>
+    <div class="row end">
+      <button value="cancel">Abbrechen</button>
+      <button id="br-take" value="take" class="primary">Diesen Ordner nehmen</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="confirm">
+  <form method="dialog">
+    <h3 id="cf-title"></h3>
+    <p id="cf-text"></p>
+    <div class="row end">
+      <button value="cancel">Abbrechen</button>
+      <button value="ok" id="cf-ok" class="primary"></button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

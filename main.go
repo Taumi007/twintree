@@ -14,7 +14,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/taumi007/twintree/internal/index"
 	"github.com/taumi007/twintree/internal/report"
 	"github.com/taumi007/twintree/internal/scan"
+	"github.com/taumi007/twintree/internal/ui"
 )
 
 // version is set at build time with -ldflags "-X main.version=…".
@@ -35,7 +35,8 @@ const (
 const usage = `twintree – doppelte und ähnliche Ordner finden
 
 Aufruf:
-  twintree                         fragt nach den Ordnern und erledigt alles
+  twintree                         startet die Bedienoberfläche im Browser
+  twintree ui [Optionen]             dasselbe, mit Optionen (-port, -dir, -no-browser)
   twintree scan [Optionen] ORDNER…   Struktur einlesen und Inhalte prüfen → Index
   twintree report [Optionen] [INDEX] Bericht aus einem Index erstellen
   twintree run [Optionen] ORDNER…    scan + report + Bericht öffnen
@@ -101,9 +102,11 @@ func main() {
 	args := os.Args[1:]
 	var err error
 	if len(args) == 0 {
-		err = interactive(ctx)
+		err = cmdUI(ctx, nil)
 	} else {
 		switch args[0] {
+		case "ui":
+			err = cmdUI(ctx, args[1:])
 		case "scan":
 			err = cmdScan(ctx, args[1:])
 		case "report":
@@ -226,7 +229,7 @@ func doReport(idx *index.Index, rf reportFlags) error {
 	if idx.Incomplete {
 		return errors.New("der Index ist unvollständig (Scan wurde abgebrochen) – bitte den Scan erneut starten")
 	}
-	minBytes, err := parseSize(*rf.minSize)
+	minBytes, err := ui.ParseSize(*rf.minSize)
 	if err != nil {
 		return err
 	}
@@ -273,70 +276,6 @@ func doReport(idx *index.Index, rf reportFlags) error {
 	return nil
 }
 
-// interactive is what a double click starts: ask for folders, then run.
-func interactive(ctx context.Context) error {
-	fmt.Println("twintree", version, "– doppelte und ähnliche Ordner finden")
-	fmt.Println()
-	fmt.Println("Welche Ordner sollen durchsucht werden? Einen Pfad pro Zeile,")
-	fmt.Println(`z.B. \\truenas\daten (Windows) oder /Volumes/daten (Mac).`)
-	fmt.Println("Du kannst Ordner auch ins Fenster ziehen. Leere Zeile = Start.")
-	in := bufio.NewScanner(os.Stdin)
-	var roots []string
-	for {
-		fmt.Print("> ")
-		if !in.Scan() {
-			break
-		}
-		line := cleanPath(in.Text())
-		if line == "" {
-			if len(roots) > 0 {
-				break
-			}
-			continue
-		}
-		if st, err := os.Stat(line); err != nil || !st.IsDir() {
-			fmt.Println("  Ordner nicht gefunden:", line)
-			continue
-		}
-		roots = append(roots, line)
-	}
-	if len(roots) == 0 {
-		return errors.New("keine Ordner angegeben")
-	}
-	home, _ := os.UserHomeDir()
-	dir := filepath.Join(home, "twintree")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	fmt.Println("Ergebnisse kommen nach", dir)
-	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	sf := addScanFlags(fs)
-	rf := addReportFlags(fs, true)
-	*sf.out = filepath.Join(dir, defaultIndex)
-	*rf.out = filepath.Join(dir, defaultReport)
-	*rf.csv = filepath.Join(dir, "twintree-liste.csv")
-	idx, err := doScan(ctx, roots, sf)
-	if err == nil {
-		err = doReport(idx, rf)
-	}
-	if err != nil {
-		return err
-	}
-	waitForEnter()
-	return nil
-}
-
-// cleanPath undoes what drag and drop adds: quotes, and on macOS escaped
-// spaces.
-func cleanPath(s string) string {
-	s = strings.TrimSpace(s)
-	s = strings.Trim(s, `"'`)
-	if runtime.GOOS != "windows" {
-		s = strings.ReplaceAll(s, `\ `, " ")
-	}
-	return strings.TrimSpace(s)
-}
-
 func waitForEnter() {
 	fmt.Print("\nEnter drücken zum Beenden.")
 	bufio.NewReader(os.Stdin).ReadString('\n')
@@ -371,29 +310,35 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-// parseSize reads sizes like 500KB, 10MB or 1,5GB (base 1024).
-func parseSize(s string) (int64, error) {
-	t := strings.ToUpper(strings.TrimSpace(s))
-	t = strings.ReplaceAll(t, ",", ".")
-	mult := int64(1)
-	for _, u := range []struct {
-		suffix string
-		mult   int64
-	}{{"TB", 1 << 40}, {"GB", 1 << 30}, {"MB", 1 << 20}, {"KB", 1 << 10}, {"B", 1}} {
-		if strings.HasSuffix(t, u.suffix) {
-			mult = u.mult
-			t = strings.TrimSpace(strings.TrimSuffix(t, u.suffix))
-			break
-		}
-	}
-	v, err := strconv.ParseFloat(t, 64)
-	if err != nil || v < 0 {
-		return 0, fmt.Errorf("ungültige Größe %q", s)
-	}
-	return int64(v * float64(mult)), nil
-}
-
 type multiFlag []string
 
 func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
+
+// cmdUI runs the web interface until the user quits it there.
+func cmdUI(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
+	home, _ := os.UserHomeDir()
+	dir := fs.String("dir", filepath.Join(home, "twintree"), "Ordner für Index, Einstellungen und Auswahl")
+	port := fs.Int("port", 0, "Port (0 = beliebiger freier Port)")
+	noBrowser := fs.Bool("no-browser", false, "Browser nicht automatisch öffnen")
+	if _, err := parse(fs, args); err != nil {
+		return err
+	}
+	app, err := ui.New(*dir, version)
+	if err != nil {
+		return err
+	}
+	return ui.Serve(ctx, app, *port, func(url string) {
+		fmt.Println("twintree", version)
+		fmt.Println()
+		fmt.Println("Die Bedienoberfläche läuft im Browser:")
+		fmt.Println("  " + url)
+		fmt.Println()
+		fmt.Println("Dieses Fenster bitte offen lassen. Beenden: im Browser auf „Beenden“")
+		fmt.Println("klicken oder hier Strg+C drücken.")
+		if !*noBrowser {
+			openBrowser(url)
+		}
+	})
+}

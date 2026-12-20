@@ -65,8 +65,10 @@ func Run(ctx context.Context, opt Options) (*index.Index, error) {
 		FullHash: opt.FullHash,
 	}
 
+	idx.Excludes = opt.Excludes
+
 	// Phase 1: list everything (metadata only).
-	w := newWalker(ctx, roots, opt.Excludes)
+	w := newWalker(ctx, roots, append([]string{TrashDir}, opt.Excludes...))
 	stop := ticker(opt.Progress, func() string {
 		return fmt.Sprintf("Phase 1/3 Struktur: %d Ordner, %d Dateien, %s",
 			w.nDirs.Load(), w.nFiles.Load(), FormatBytes(w.nBytes.Load()))

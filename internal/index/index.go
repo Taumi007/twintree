@@ -43,6 +43,7 @@ type Index struct {
 	Host     string    `json:"host"`
 	Roots    []string  `json:"roots"`
 	FullHash bool      `json:"full_hash,omitempty"`
+	Excludes []string  `json:"excludes,omitempty"` // name patterns skipped by the scan
 	Files    []File    `json:"files"`
 	Errors   []string  `json:"errors,omitempty"`
 	// HashedBytes is how much content was read in this scan (not cached).
