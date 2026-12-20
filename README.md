@@ -42,24 +42,24 @@ laden (jede Änderung erzeugt automatisch ein neues Release):
 
 | System | Datei |
 |---|---|
-| Windows | `twintree-windows-amd64.exe` |
-| Mac mit Apple-Chip (M1–M4) | `twintree-darwin-arm64` |
-| Mac mit Intel | `twintree-darwin-amd64` |
-| NAS / Linux (ARM, z. B. UniFi UNAS) | `twintree-linux-arm64` |
-| Linux (Intel/AMD, z. B. TrueNAS SCALE) | `twintree-linux-amd64` |
+| Windows | `twintree-windows.exe` |
+| Mac (Apple-Chip und Intel) | `twintree-mac.zip` |
+| NAS / Linux mit ARM (z. B. UniFi UNAS) | `twintree-linux-arm64` |
+| NAS / Linux mit Intel/AMD (z. B. TrueNAS SCALE) | `twintree-linux-amd64` |
+
+Die Linux-Dateien sind nur für die NAS bzw. einen Linux-Rechner gedacht und
+haben, wie dort üblich, keine Dateiendung. Auf dem Mac oder unter Windows
+lassen sie sich nicht öffnen.
 
 **Windows:** Beim ersten Start warnt SmartScreen („Der Computer wurde durch
 Windows geschützt“) → *Weitere Informationen* → *Trotzdem ausführen*.
 
-**Mac:** Im Terminal einmal ausführbar machen und die Download-Sperre entfernen:
-
-```bash
-chmod +x twintree-darwin-arm64
-```
-
-```bash
-xattr -d com.apple.quarantine twintree-darwin-arm64
-```
+**Mac:** ZIP entpacken (Doppelklick), dann im Ordner `twintree` auf
+`twintree starten.command` doppelklicken. Beim allerersten Start meldet macOS
+einen nicht verifizierten Entwickler: *Systemeinstellungen → Datenschutz &
+Sicherheit* → ganz unten *Dennoch öffnen* (ältere macOS-Versionen: Rechtsklick
+auf die Datei → *Öffnen*). Danach startet es ohne Nachfrage. Für die
+Kommandozeile liegen die Programme im Unterordner `bin`.
 
 ## Benutzung
 

@@ -1,0 +1,17 @@
+twintree für den Mac
+====================
+
+Starten: Doppelklick auf "twintree starten.command".
+
+Beim allerersten Start meldet macOS, dass die Datei nicht von einem
+verifizierten Entwickler stammt. Dann:
+  Systemeinstellungen → Datenschutz & Sicherheit → ganz unten bei
+  "twintree starten.command" auf "Dennoch öffnen" klicken
+  (bei älteren macOS-Versionen: Rechtsklick auf die Datei → Öffnen).
+Danach startet es ohne Nachfrage.
+
+Für die Kommandozeile liegen die Programme im Ordner "bin":
+  twintree-apple-silicon  (M1, M2, M3, M4 …)
+  twintree-intel          (ältere Macs mit Intel-Prozessor)
+
+Anleitung: https://github.com/Taumi007/twintree
