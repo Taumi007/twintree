@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>twintree – Doppelte Ordner</title>
+<style>
+:root {
+  --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #5d6676;
+  --line: #dde1e7; --accent: #2f6fde; --ident: #1f8a4c; --content: #a5650b; --sim: #7b4bd1;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #14171c; --card: #1d2129; --text: #e4e7ec; --muted: #9aa3b2;
+    --line: #2e3440; --accent: #6b9cff; --ident: #4cc17f; --content: #e0a446; --sim: #b08cff; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg); color: var(--text); }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 24px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 36px 0 4px; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 16px 0; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.stat b { display: block; font-size: 20px; }
+.stat span { color: var(--muted); font-size: 13px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 10px 0; }
+.head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 99px; color: #fff; }
+.b-ident { background: var(--ident); } .b-content { background: var(--content); } .b-sim { background: var(--sim); }
+.big { font-weight: 600; }
+.muted { color: var(--muted); font-size: 13px; }
+.path { font-family: var(--mono); font-size: 13px; word-break: break-all; }
+ol.folders { margin: 8px 0 0; padding-left: 22px; }
+ol.folders li { margin: 3px 0; }
+.ab { display: grid; grid-template-columns: 26px 1fr; gap: 2px 6px; margin-top: 8px; }
+.ab .tag { font-weight: 700; color: var(--sim); }
+.verdict { margin: 8px 0 4px; }
+details { margin: 4px 0; }
+summary { cursor: pointer; color: var(--accent); }
+details ul { margin: 4px 0 8px; padding-left: 20px; max-height: 320px; overflow: auto; }
+details li { font-family: var(--mono); font-size: 12.5px; word-break: break-all; }
+.toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+input[type=search] { flex: 1; min-width: 220px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; }
+.note { background: var(--card); border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 6px; }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+<h1>Doppelte und ähnliche Ordner</h1>
+<p class="sub">Scan vom {{.Created}} auf {{.Host}} · twintree {{.Version}}</p>
+
+<div class="stats">
+  <div class="stat"><b>{{.Total}}</b><span>{{.Files}} Dateien in {{.Folders}} Ordnern</span></div>
+  <div class="stat"><b>{{.Reclaimable}}</b><span>frei durch Löschen der Kopien</span></div>
+  <div class="stat"><b>{{len .Groups}}</b><span>Gruppen: {{.Identical}} identisch, {{.SameContent}} gleicher Inhalt</span></div>
+  <div class="stat"><b>{{len .Pairs}}</b><span>ähnliche Ordnerpaare (ab {{.MinSimilar}})</span></div>
+  <div class="stat"><b>{{.Hashed}}</b><span>Inhalt gelesen – Dateien mit einmaliger Größe werden gar nicht gelesen</span></div>
+</div>
+
+<p class="muted">Durchsucht:{{range .Roots}} <span class="path">{{.}}</span>{{end}} · Ordner unter {{.MinSize}} werden ignoriert.</p>
+
+<p class="note">Dieser Bericht ändert nichts an deinen Dateien. Verglichen wird nur der Inhalt, nicht das Datum.
+Ordner werden nur auf der obersten Ebene gemeldet: Sind zwei Ordner Kopien, tauchen ihre Unterordner nicht noch einmal auf.</p>
+
+<div class="toolbar"><input type="search" id="filter" placeholder="Nach Pfad filtern …" autocomplete="off"></div>
+
+<h2>Kopien</h2>
+<p class="sub">Sortiert nach Platz, der frei würde. Behalte je Gruppe einen Ordner.</p>
+{{if not .Groups}}<p class="muted">Keine doppelten Ordner gefunden.</p>{{end}}
+{{range $i, $g := .Groups}}
+<div class="card item">
+  <div class="head">
+    <span class="badge {{if eq $g.Kind "identisch"}}b-ident{{else}}b-content{{end}}">{{$g.Kind}}</span>
+    <span class="big">{{len $g.Folders}} × {{$g.Size}}</span>
+    <span class="muted">{{$g.Count}} Dateien je Kopie · {{$g.Reclaimable}} frei · {{$g.Hint}}</span>
+  </div>
+  <ol class="folders">{{range $g.Folders}}<li class="path">{{.Path}}</li>{{end}}</ol>
+</div>
+{{end}}
+
+<h2>Ähnliche Ordner (verschiedene Versionsstände)</h2>
+<p class="sub">Paare mit großer Überschneidung, sortiert nach gemeinsamem Inhalt. „Älter“ ergibt sich nur aus dem Inhalt, nicht aus dem Datum.</p>
+{{if not .Pairs}}<p class="muted">Keine ähnlichen Ordner gefunden.</p>{{end}}
+{{range .Pairs}}
+<div class="card item">
+  <div class="head">
+    <span class="badge b-sim">{{.Similarity}} ähnlich</span>
+    <span class="big">{{.Shared}} gemeinsam</span>
+    <span class="muted">{{.Same}} Dateien unverändert</span>
+  </div>
+  <div class="ab">
+    <span class="tag">A</span><span><span class="path">{{.A}}</span> <span class="muted">· {{.CountA}} Dateien, {{.SizeA}}</span></span>
+    <span class="tag">B</span><span><span class="path">{{.B}}</span> <span class="muted">· {{.CountB}} Dateien, {{.SizeB}}</span></span>
+  </div>
+  <p class="verdict">{{.Verdict}}</p>
+  {{range .Lists}}{{if .Items}}
+  <details><summary>{{.Title}}</summary><ul>{{range .Items}}<li>{{.}}</li>{{end}}{{if .More}}<li>… und {{.More}} weitere</li>{{end}}</ul></details>
+  {{end}}{{end}}
+</div>
+{{end}}
+{{if .PairsTruncated}}<p class="muted">Es werden nur die größten Paare gezeigt (siehe Option -max-pairs).</p>{{end}}
+
+{{if .Errors}}
+<h2>Nicht lesbar</h2>
+<details><summary>{{len .Errors}} Fehler{{if .MoreErrors}} (+{{.MoreErrors}} weitere){{end}}</summary>
+<ul>{{range .Errors}}<li>{{.}}</li>{{end}}</ul></details>
+{{end}}
+</main>
+<script>
+const f = document.getElementById('filter');
+f.addEventListener('input', () => {
+  const q = f.value.trim().toLowerCase();
+  for (const el of document.querySelectorAll('.item')) {
+    el.classList.toggle('hidden', q !== '' && !el.textContent.toLowerCase().includes(q));
+  }
+});
+</script>
+</body>
+</html>

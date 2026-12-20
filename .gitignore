@@ -1,0 +1,6 @@
+/twintree
+*.exe
+dist/
+twintree-index.json.gz
+twintree-bericht.html
+*.tmp
