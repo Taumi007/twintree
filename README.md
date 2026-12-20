@@ -37,7 +37,8 @@ Stand gespeichert und beim nächsten Start wiederverwendet.
 
 ## Herunterladen
 
-Unter [Releases](../../releases) die passende Datei laden:
+Unter [Releases](../../releases) die passende Datei aus dem neuesten Release
+laden (jede Änderung erzeugt automatisch ein neues Release):
 
 | System | Datei |
 |---|---|

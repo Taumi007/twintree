@@ -13,5 +13,6 @@
 - Code, comments and commit messages in English; everything the user sees
   (CLI output, report, README) in German.
 - Checks: `gofmt -l .` (empty), `go vet ./...`, `go test ./...`.
-- Releases: publish a GitHub release `vX.Y.Z` (or push that tag); the
-  workflow builds all targets and attaches them to the release.
+- Releases: every push to main creates release `v<VERSION>.<n>` with all
+  binaries (n counts up per push; edit `VERSION`, e.g. to 0.2, for a new
+  series). So keep main releasable: tests must pass before pushing.
