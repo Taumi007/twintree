@@ -74,7 +74,7 @@ async function refresh() {
   const running = !!state.job;
   $('#jobbar').classList.toggle('hidden', !running);
   if (running) {
-    const label = state.job.kind === 'scan' ? 'Scan: ' : 'Aufräumen: ';
+    const label = { scan: 'Scan: ', move: 'Verschieben: ' }[state.job.kind] || 'Aufräumen: ';
     $('#jobtext').textContent = label + (state.job.progress || 'startet …');
   }
   if (jobsDone !== null && state.jobs_done > jobsDone) {
@@ -82,6 +82,7 @@ async function refresh() {
     if (state.error) notice(state.error, true);
     else if (state.message) notice(state.message);
     await loadResults();
+    xInvalidate();
     if (tab === 'cleanup') await renderCleanup(true);
     if (tab === 'trash') await renderTrash();
   }
@@ -111,6 +112,7 @@ function showTab(name) {
   for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('active', b.dataset.tab === name);
   for (const s of document.querySelectorAll('main section')) s.classList.toggle('hidden', s.id !== 'tab-' + name);
   if (name === 'start') renderStart(true);
+  if (name === 'explore') renderExplore();
   if (name === 'copies') renderCopies();
   if (name === 'versions') renderVersions();
   if (name === 'cleanup') renderCleanup();
@@ -420,6 +422,246 @@ $('#browser').addEventListener('close', () => {
   if (brRemote) addRemoteRoot(brPath);
   else addRoot(brPath);
 });
+
+// ---------- browse ("Durchsuchen") ----------
+
+const xv = { open: [], sel: null, file: null, cache: new Map(), sort: 'name', search: '', req: 0, built: false };
+
+async function xList(path) {
+  if (!xv.cache.has(path)) xv.cache.set(path, await api('/api/x/dir?path=' + encodeURIComponent(path)));
+  return xv.cache.get(path);
+}
+
+function pctElsewhere(e) {
+  if (!e.bytes) return e.unique ? 0 : 100;
+  return Math.floor(100 * (1 - e.unique_bytes / e.bytes));
+}
+
+function dirDot(e) {
+  if (!e.count) return '<span class="dot e" title="leer"></span>';
+  if (!e.unique) return '<span class="dot g" title="alles darin gibt es auch anderswo"></span>';
+  if (e.unique === e.count) return '<span class="dot" title="nur hier vorhanden"></span>';
+  return `<span class="dot y" title="${pctElsewhere(e)} % auch anderswo"></span>`;
+}
+
+function fileDot(f) {
+  if (!f.size) return '<span class="dot e" title="leere Datei"></span>';
+  return f.copies ? `<span class="dot g" title="${f.copies} weitere Kopie(n)"></span>` : '<span class="dot" title="nur hier"></span>';
+}
+
+function sorted(list, key) {
+  const l = [...list];
+  if (xv.sort === 'size') l.sort((a, b) => b[key] - a[key]);
+  return l;
+}
+
+async function renderExplore() {
+  const el = $('#tab-explore');
+  if (!state || !state.has_index) { el.innerHTML = '<p class="empty">Noch kein Scan. Starte ihn unter „Start“.</p>'; xv.built = false; return; }
+  if (!xv.built) {
+    el.innerHTML = `
+      <h2>Durchsuchen</h2>
+      <p class="muted">Alle gescannten Ordner wie im Finder oder Explorer. Klick einen Ordner an: rechts bzw. unten steht,
+        wo sein Inhalt sonst noch liegt – auch unter anderem Namen – und was es nur dort gibt.</p>
+      <div class="toolbar">
+        <input type="search" id="x-search" placeholder="Ordner nach Namen suchen …" value="${h(xv.search)}">
+        <div class="seg" id="x-sort"><button data-s="name">Name</button><button data-s="size">Größe</button></div>
+      </div>
+      <div class="legend"><span><span class="dot g"></span>alles auch anderswo</span>
+        <span><span class="dot y"></span>teilweise anderswo</span><span><span class="dot"></span>nur hier</span></div>
+      <div id="x-results"></div>
+      <div class="crumbs" id="x-crumbs"></div>
+      <div class="cols" id="x-cols"></div>
+      <div id="x-detail"></div>`;
+    xv.built = true;
+    const s = $('#x-search');
+    let timer;
+    s.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { xv.search = s.value; xSearch(); }, 250); };
+    for (const b of document.querySelectorAll('#x-sort button')) b.onclick = () => { xv.sort = b.dataset.s; xCols(); };
+    xSearch();
+  }
+  await xCols();
+  xDetail();
+}
+
+async function xSearch() {
+  const box = $('#x-results');
+  if (!box) return;
+  if (!xv.search.trim()) { box.innerHTML = ''; return; }
+  await act(async () => {
+    const r = await api('/api/x/search?q=' + encodeURIComponent(xv.search));
+    box.innerHTML = `<div class="card"><h3>${r.length >= 200 ? 'Die 200 größten' : r.length} Ordner mit „${h(xv.search)}“</h3>
+      <div class="xlist">${r.map((e) => `<div>${dirDot(e)}<a class="path" data-go="${h(e.path)}">${h(e.path)}</a>
+        <span class="muted">${fmtBytes(e.bytes)} · ${e.count.toLocaleString('de-DE')} Dateien</span></div>`).join('') || '<p class="muted">Nichts gefunden.</p>'}</div></div>`;
+    wireGo(box);
+  });
+}
+
+function wireGo(box) {
+  for (const a of box.querySelectorAll('[data-go]')) a.onclick = () => xReveal(a.dataset.go);
+}
+
+// xReveal opens the columns down to a folder and selects it.
+async function xReveal(path) {
+  await act(async () => {
+    const r = await xList(path);
+    xv.open = r.crumbs.map((c) => c.path);
+    xv.sel = path;
+    xv.file = null;
+    await xCols();
+    xDetail();
+    $('#x-cols').scrollIntoView({ block: 'nearest' });
+  });
+}
+
+async function xCols() {
+  const box = $('#x-cols');
+  if (!box) return;
+  for (const b of document.querySelectorAll('#x-sort button')) b.classList.toggle('on', b.dataset.s === xv.sort);
+  const chain = ['', ...xv.open];
+  const lists = [];
+  for (let k = 0; k < chain.length; k++) {
+    try {
+      lists.push(await xList(chain[k]));
+    } catch (e) {
+      // The folder went away (moved, cleaned up): stop there.
+      xv.open = xv.open.slice(0, k - 1 < 0 ? 0 : k - 1);
+      if (xv.sel && !xv.open.includes(xv.sel)) { xv.sel = xv.open[xv.open.length - 1] || null; xv.file = null; }
+      break;
+    }
+  }
+  box.innerHTML = lists.map((l, k) => {
+    const next = chain[k + 1];
+    const rows = sorted(l.dirs, 'bytes').map((e) => `<button class="xrow ${e.path === next ? 'sel' : ''}" data-dir="${h(e.path)}" data-k="${k}" title="${h(e.path)}">
+        ${dirDot(e)}<span class="nm">${h(e.name)}</span><span class="sz muted">${fmtBytes(e.bytes)}</span><span class="muted">›</span></button>`);
+    for (const f of sorted(l.files, 'size')) {
+      const sel = xv.file && xv.file.i === f.i ? 'sel' : '';
+      rows.push(`<button class="xrow file ${sel}" data-file="${f.i}" data-k="${k}" title="${h(f.name)}">
+        ${fileDot(f)}<span class="nm">${h(f.name)}</span><span class="sz muted">${fmtBytes(f.size)}${f.copies ? ' · ×' + (f.copies + 1) : ''}</span></button>`);
+    }
+    if (l.more_files) rows.push(`<p class="muted" style="padding:6px 10px">… und ${l.more_files} weitere Dateien</p>`);
+    if (!rows.length) rows.push('<p class="muted" style="padding:6px 10px">leer</p>');
+    return `<div class="col">${rows.join('')}</div>`;
+  }).join('');
+  for (const b of box.querySelectorAll('[data-dir]')) {
+    b.onclick = () => {
+      const k = Number(b.dataset.k);
+      xv.open = [...xv.open.slice(0, k), b.dataset.dir];
+      xv.sel = b.dataset.dir;
+      xv.file = null;
+      xCols().then(xDetail);
+    };
+  }
+  for (const b of box.querySelectorAll('[data-file]')) {
+    b.onclick = () => {
+      const k = Number(b.dataset.k);
+      xv.open = xv.open.slice(0, k);
+      xv.sel = null;
+      xv.file = { i: Number(b.dataset.file), dir: chain[k] };
+      xCols().then(xDetail);
+    };
+  }
+  const crumbs = $('#x-crumbs');
+  const last = lists[lists.length - 1];
+  crumbs.innerHTML = last && last.crumbs.length ? last.crumbs.map((c) => `<a data-go="${h(c.path)}">${h(c.name)}</a>`).join(' › ') : '';
+  wireGo(crumbs);
+  box.scrollLeft = box.scrollWidth;
+}
+
+function relRow(e, extra) {
+  return `<div>${dirDot(e)}<a class="path" data-go="${h(e.path)}">${h(e.path)}</a>
+    <span class="muted">${extra || ''}${fmtBytes(e.bytes)} · ${e.count.toLocaleString('de-DE')} Dateien</span></div>`;
+}
+
+async function xDetail() {
+  const box = $('#x-detail');
+  if (!box) return;
+  const req = ++xv.req;
+  if (xv.file) {
+    box.innerHTML = '<div class="card"><p class="muted">Lade …</p></div>';
+    try {
+      const f = await api(`/api/x/file?i=${xv.file.i}&dir=${encodeURIComponent(xv.file.dir)}`);
+      if (req !== xv.req) return;
+      box.innerHTML = `<div class="card"><h3>${h(f.name)}</h3><p class="muted">${fmtBytes(f.size)} · in <span class="path">${h(f.dir)}</span></p>
+        ${f.empty ? '<p class="muted">Leere Datei.</p>' : f.places.length
+          ? `<p class="good">Gleicher Inhalt noch ${f.places.length}-mal:</p><div class="xlist">${f.places.map((p) => `<div>
+              <a class="path" data-go="${h(p.dir)}">${h(p.dir)}</a><span class="muted">als ${h(p.name)}</span></div>`).join('')}</div>`
+          : '<p class="warn">Diese Datei gibt es nur hier.</p>'}</div>`;
+      wireGo(box);
+    } catch (e) { box.innerHTML = `<div class="card"><p class="bad">${h(e.message)}</p></div>`; }
+    return;
+  }
+  if (!xv.sel) { box.innerHTML = '<p class="empty">Ordner oder Datei anklicken.</p>'; return; }
+  const parent = xv.open[xv.open.length - 2] ?? '';
+  let self;
+  try { self = (await xList(parent)).dirs.find((d) => d.path === xv.sel); } catch (e) { /* listed below */ }
+  if (!self) { box.innerHTML = ''; return; }
+  const pct = pctElsewhere(self);
+  const isRoot = !xv.open.slice(0, -1).length;
+  box.innerHTML = `<div class="card">
+    <div class="head"><h3 class="path" style="flex:1">${h(self.path)}</h3></div>
+    <p>${self.count.toLocaleString('de-DE')} Dateien · ${fmtBytes(self.bytes)} ·
+      ${!self.unique ? '<span class="good">alles darin gibt es auch anderswo</span>'
+        : `<span class="${pct ? 'warn' : ''}">${pct} % auch anderswo, ${self.unique.toLocaleString('de-DE')} Dateien (${fmtBytes(self.unique_bytes)}) nur hier</span>`}</p>
+    <div class="row">
+      <button id="x-trash" class="danger" ${isRoot || state.job ? 'disabled' : ''}>In den Papierkorb</button>
+      <button id="x-move" ${isRoot || state.job ? 'disabled' : ''}>Verschieben nach …</button>
+    </div>
+    <div id="x-info"><p class="muted">Suche, wo der Inhalt sonst noch liegt …${self.count > 100000 ? ' (großer Ordner, das dauert einige Sekunden)' : ''}</p></div>
+  </div>`;
+  $('#x-trash').onclick = async () => {
+    const ok = await confirmBox('In den Papierkorb verschieben?',
+      self.unique ? `${self.path}: ${self.unique.toLocaleString('de-DE')} Dateien (${fmtBytes(self.unique_bytes)}) gibt es nur in diesem Ordner. Sie landen mit im Papierkorb (wiederherstellbar).`
+        : `${self.path} (${fmtBytes(self.bytes)}) – alles darin gibt es auch anderswo. Der Ordner wird in „_twintree_Papierkorb“ verschoben und lässt sich wiederherstellen.`,
+      'In den Papierkorb');
+    if (ok) await act(async () => { await api('/api/x/trash', { path: self.path }); await refresh(); });
+  };
+  $('#x-move').onclick = () => xMove(self);
+  try {
+    const r = await api('/api/x/info?path=' + encodeURIComponent(xv.sel));
+    if (req !== xv.req) return;
+    const parts = [];
+    const n = r.considered || 0;
+    if (r.same.length) parts.push(`<h3>Gleicher Inhalt (${r.same.length})</h3><div class="xlist">${r.same.map((e) =>
+      relRow(e, `<span class="badge ${e.kind === 'identisch' ? 'b-ident' : 'b-content'}">${h(e.kind)}</span> `)).join('')}</div>`);
+    if (r.contained_in.length) parts.push(`<h3>Steckt komplett in (${r.contained_in.length})</h3><div class="xlist">${r.contained_in.map((e) =>
+      relRow(e, `macht ${Math.round(100 * e.shared / Math.max(1, e.count))} % davon aus · `)).join('')}</div>`);
+    if (r.similar.length) parts.push(`<h3>Überschneidet sich mit</h3><p class="muted">„a % von hier“: so viel dieses Ordners liegt dort; „b % von dort“: so viel des anderen ist von hier.</p>
+      <div class="xlist">${r.similar.map((e) => relRow(e,
+        `${Math.round(100 * e.shared / Math.max(1, n))} % von hier · ${Math.round(100 * e.shared / Math.max(1, e.count))} % von dort · `)).join('')}</div>`);
+    if (r.same_name.length) parts.push(`<h3>Gleicher Name (${r.same_name.length})</h3><div class="xlist">${r.same_name.map((e) =>
+      relRow(e, e.kind ? '<span class="badge b-content">gleicher Inhalt</span> ' : '')).join('')}</div>`);
+    if (r.only_here.length) parts.push(`<details><summary>Nur hier vorhanden (${self.unique.toLocaleString('de-DE')}${self.unique > r.only_here.length ? ', die ersten ' + r.only_here.length : ''})</summary>
+      <ul>${r.only_here.map((f) => `<li>${h(f.rel)} <span class="muted">(${fmtBytes(f.size)})</span></li>`).join('')}</ul></details>`);
+    if (!parts.length) parts.push('<p class="muted">Kein anderer Ordner enthält Dateien von hier.</p>');
+    $('#x-info').innerHTML = parts.join('');
+    wireGo($('#x-info'));
+  } catch (e) {
+    if (req === xv.req) $('#x-info').innerHTML = `<p class="bad">${h(e.message)}</p>`;
+  }
+}
+
+function xMove(self) {
+  const d = $('#move');
+  const sep = self.path.includes('\\') ? '\\' : '/';
+  const crumbs = (xv.cache.get(self.path) || {}).crumbs || [];
+  const root = crumbs.length ? crumbs[0].path : '';
+  const name = self.path.split(sep).pop();
+  $('#mv-src').textContent = self.path;
+  $('#mv-dest').value = root ? root.replace(/[\\/]$/, '') + sep + '_Sammlung' + sep + name : self.path;
+  d.returnValue = '';
+  d.showModal();
+  d.addEventListener('close', () => {
+    if (d.returnValue !== 'ok') return;
+    act(async () => { await api('/api/x/move', { path: self.path, dest: $('#mv-dest').value }); await refresh(); });
+  }, { once: true });
+}
+
+// After a move or clean-up the tree changed: reload what is open.
+function xInvalidate() {
+  xv.cache.clear();
+  if (tab === 'explore') renderExplore();
+}
 
 // ---------- copies ----------
 

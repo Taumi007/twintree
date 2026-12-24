@@ -185,6 +185,35 @@ func Serve(ctx context.Context, a *App, port int, ready func(url string)) error 
 		}
 		return map[string]bool{"ok": true}, nil
 	})
+	api("GET /api/x/dir", func(r *http.Request) (any, error) { return a.xDir(r.URL.Query().Get("path")) })
+	api("GET /api/x/info", func(r *http.Request) (any, error) { return a.xInfo(r.URL.Query().Get("path")) })
+	api("GET /api/x/file", func(r *http.Request) (any, error) {
+		i, err := strconv.Atoi(r.URL.Query().Get("i"))
+		if err != nil {
+			return nil, err
+		}
+		return a.xFileInfo(i, r.URL.Query().Get("dir"))
+	})
+	api("GET /api/x/search", func(r *http.Request) (any, error) { return a.xSearch(r.URL.Query().Get("q")) })
+	api("POST /api/x/trash", func(r *http.Request) (any, error) {
+		var d struct {
+			Path string `json:"path"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+			return nil, err
+		}
+		return ok(a.startJob("apply", func(ctx context.Context, j *job) error { return a.runXTrash(ctx, j, d.Path) }))
+	})
+	api("POST /api/x/move", func(r *http.Request) (any, error) {
+		var d struct {
+			Path string `json:"path"`
+			Dest string `json:"dest"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+			return nil, err
+		}
+		return ok(a.startJob("move", func(ctx context.Context, j *job) error { return a.runXMove(ctx, j, d.Path, d.Dest) }))
+	})
 	mux.HandleFunc("GET /export/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("t") != token {
 			http.Error(w, "forbidden", http.StatusForbidden)

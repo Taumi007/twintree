@@ -102,7 +102,8 @@ type App struct {
 	groups []analyze.Group
 	pairs  []analyze.Pair
 	pinfo  []pairInfo
-	byPath map[string]int // display path -> folder id
+	byPath map[string]int    // display path -> folder id
+	ex     *analyze.Explorer // built on first use by the browser
 
 	known     remote.KnownHosts
 	password  string // SSH password, only in memory
@@ -182,6 +183,7 @@ func (a *App) options() analyze.Options {
 
 // analyze recomputes groups and pairs from the index. Caller holds a.mu.
 func (a *App) analyze() {
+	a.ex = nil
 	if a.idx == nil {
 		a.tree, a.groups, a.pairs, a.pinfo, a.byPath = nil, nil, nil, nil, nil
 		return

@@ -72,6 +72,7 @@ bitte offen lassen, solange du arbeitest.
 | Bereich | Was du dort machst |
 |---|---|
 | **Start** | Ordner oder Freigaben hinzufügen (eintippen oder „Durchsuchen …“), Einstellungen ändern, Scan starten und abbrechen. Ein neuer Scan liest nur, was sich geändert hat. |
+| **Durchsuchen** | Alle gescannten Ordner in Spalten wie im Finder. Ein Punkt zeigt je Ordner: grün = alles darin gibt es auch anderswo, halb = teilweise, leer = nur hier. Ein Klick zeigt, wo der Inhalt sonst noch liegt (auch unter anderem Namen), in welchem Ordner er komplett steckt, womit er sich überschneidet, gleichnamige Ordner und die Dateien, die es nur dort gibt. Ordner lassen sich von hier in den Papierkorb legen oder innerhalb der Freigabe verschieben, etwa um alle Fassungen einer Sicherung in einem Sammelordner zusammenzuführen; die Herkunft steht dann in `twintree-herkunft.txt`, und ein neuer Scan ist nicht nötig. |
 | **Kopien** | Je Gruppe auswählen, welcher Ordner bleibt. „Vorschläge übernehmen“ wählt überall den Ordner, dessen Name am wenigsten nach Kopie/Backup aussieht. |
 | **Versionen** | Bei ähnlichen Ordnern: beide behalten, A oder B entfernen, Unterschiede ansehen. Hat die entfernte Seite eigene Dateien, wird davor gewarnt. |
 | **Aufräumen** | Übersicht aller ausgewählten Ordner und Start des Verschiebens. |

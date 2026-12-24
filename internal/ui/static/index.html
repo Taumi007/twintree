@@ -12,6 +12,7 @@
     <span class="logo">twintree</span>
     <nav id="tabs">
       <button data-tab="start" class="active">Start</button>
+      <button data-tab="explore">Durchsuchen</button>
       <button data-tab="copies">Kopien <span class="count" id="n-groups"></span></button>
       <button data-tab="versions">Versionen <span class="count" id="n-pairs"></span></button>
       <button data-tab="cleanup">Aufräumen <span class="count" id="n-plan"></span></button>
@@ -26,6 +27,7 @@
 <main>
   <div id="notice" class="notice hidden"></div>
   <section id="tab-start"></section>
+  <section id="tab-explore" class="hidden"></section>
   <section id="tab-copies" class="hidden"></section>
   <section id="tab-versions" class="hidden"></section>
   <section id="tab-cleanup" class="hidden"></section>
@@ -57,6 +59,20 @@
     <div class="row end">
       <button value="cancel">Abbrechen</button>
       <button value="ok" id="cf-ok" class="primary"></button>
+    </div>
+  </form>
+</dialog>
+<dialog id="move">
+  <form method="dialog">
+    <h3>Ordner verschieben</h3>
+    <p class="path" id="mv-src"></p>
+    <label class="muted" for="mv-dest">Neuer Pfad (mit dem Namen, den der Ordner dort haben soll):</label>
+    <input type="text" id="mv-dest" style="width:100%">
+    <p class="muted">Nur innerhalb derselben Freigabe: dann wird nur umbenannt, nichts kopiert. Fehlende Ordner
+      werden angelegt. Woher der Ordner kam, notiert twintree in <code>twintree-herkunft.txt</code> daneben.</p>
+    <div class="row end">
+      <button value="cancel">Abbrechen</button>
+      <button value="ok" class="primary">Verschieben</button>
     </div>
   </form>
 </dialog>
