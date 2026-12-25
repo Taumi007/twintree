@@ -83,6 +83,8 @@ async function refresh() {
     else if (state.message) notice(state.message);
     await loadResults();
     xInvalidate();
+    cv.data = null;
+    if (tab === 'clean') await renderClean(true);
     if (tab === 'cleanup') await renderCleanup(true);
     if (tab === 'trash') await renderTrash();
   }
@@ -113,6 +115,7 @@ function showTab(name) {
   for (const s of document.querySelectorAll('main section')) s.classList.toggle('hidden', s.id !== 'tab-' + name);
   if (name === 'start') renderStart(true);
   if (name === 'explore') renderExplore();
+  if (name === 'clean') renderClean();
   if (name === 'copies') renderCopies();
   if (name === 'versions') renderVersions();
   if (name === 'cleanup') renderCleanup();
@@ -606,7 +609,9 @@ async function xDetail() {
     <div class="row">
       <button id="x-trash" class="danger" ${isRoot || state.job ? 'disabled' : ''}>In den Papierkorb</button>
       <button id="x-move" ${isRoot || state.job ? 'disabled' : ''}>Verschieben nach …</button>
+      <button id="x-prot">${(state.settings.protect || []).includes(self.path) ? 'Schutz aufheben' : 'Als Hauptbestand schützen'}</button>
     </div>
+    <p class="good hidden" id="x-protnote"></p>
     <div id="x-info"><p class="muted">Suche, wo der Inhalt sonst noch liegt …${self.count > 100000 ? ' (großer Ordner, das dauert einige Sekunden)' : ''}</p></div>
   </div>`;
   $('#x-trash').onclick = async () => {
@@ -617,9 +622,17 @@ async function xDetail() {
     if (ok) await act(async () => { await api('/api/x/trash', { path: self.path }); await refresh(); });
   };
   $('#x-move').onclick = () => xMove(self);
+  $('#x-prot').onclick = () => setProtect(self.path, !(state.settings.protect || []).includes(self.path));
   try {
     const r = await api('/api/x/info?path=' + encodeURIComponent(xv.sel));
     if (req !== xv.req) return;
+    if (r.protected || r.holds_protected) {
+      const pn = $('#x-protnote');
+      pn.textContent = r.protected ? '🛡 Gehört zum geschützten Hauptbestand.' : '🛡 Enthält einen geschützten Ordner.';
+      pn.classList.remove('hidden');
+      $('#x-trash').disabled = true;
+      $('#x-move').disabled = true;
+    }
     const parts = [];
     const n = r.considered || 0;
     if (r.same.length) parts.push(`<h3>Gleicher Inhalt (${r.same.length})</h3><div class="xlist">${r.same.map((e) =>
@@ -661,6 +674,114 @@ function xMove(self) {
 function xInvalidate() {
   xv.cache.clear();
   if (tab === 'explore') renderExplore();
+}
+
+// ---------- "Ausmisten": what can go ----------
+
+const cv = { filter: '', limit: 100, sel: new Set(), data: null };
+
+async function renderClean(reload) {
+  const el = $('#tab-clean');
+  if (!state || !state.has_index) { el.innerHTML = '<p class="empty">Noch kein Scan. Starte ihn unter „Start“.</p>'; return; }
+  if (!cv.data || reload) {
+    el.innerHTML = '<p class="empty">Rechne … (bei großen Scans einige Sekunden)</p>';
+    try { cv.data = await api('/api/clean'); } catch (e) { el.innerHTML = `<p class="bad">${h(e.message)}</p>`; return; }
+    const have = new Set(cv.data.removable.map((r) => r.path));
+    for (const p of [...cv.sel]) if (!have.has(p)) cv.sel.delete(p);
+  }
+  const d = cv.data;
+  const q = cv.filter.toLowerCase();
+  const list = d.removable.filter((r) => !q || r.path.toLowerCase().includes(q));
+  const selBytes = d.removable.filter((r) => cv.sel.has(r.path)).reduce((s, r) => s + r.bytes, 0);
+  const goLink = (p) => `<a class="path" data-go="${h(p)}">${h(p)}</a>`;
+  el.innerHTML = `
+    <h2>Ausmisten</h2>
+    <p class="muted">Hilft dir, schnell zu sehen, was weg kann. Alles hier beruht auf dem Inhalt der Dateien, nicht auf
+      Namen oder Datum.</p>
+
+    <div class="card">
+      <h3>Hauptbestand (geschützt)</h3>
+      <p class="muted">Ordner, die sicher bleiben. Nichts darin wird zum Löschen vorgeschlagen oder verschoben; die Liste
+        unten behält dann bevorzugt die Kopie im Hauptbestand. Schützen: unter „Durchsuchen“ den Ordner anklicken.</p>
+      ${d.protected.length ? `<div class="xlist">${d.protected.map((e) => `<div>${dirDot(e)}${goLink(e.path)}
+        <span class="muted">${fmtBytes(e.bytes)}</span><button class="small" data-unprot="${h(e.path)}">Schutz aufheben</button></div>`).join('')}</div>`
+        : '<p>Noch kein Ordner geschützt.</p>'}
+      ${d.protect_missing.length ? `<p class="warn">Nicht mehr im Scan (verschoben?): ${d.protect_missing.map(h).join(', ')}</p>` : ''}
+    </div>
+
+    <div class="card">
+      <h3>Sicher löschbar: ${d.removable_count.toLocaleString('de-DE')} Ordner · ${fmtBytes(d.removable_bytes)}</h3>
+      <p class="muted">Jede Datei in diesen Ordnern gibt es noch mindestens einmal woanders – auch wenn du <b>alle</b>
+        zusammen löschst. Von mehreren gleichen Kopien bleibt immer eine stehen (bevorzugt im Hauptbestand, sonst die,
+        deren Pfad am wenigsten nach Kopie/Sicherung aussieht). Vor dem Verschieben prüft twintree das noch einmal.</p>
+      ${d.removable.length ? `
+      <div class="toolbar">
+        <input type="search" id="c-filter" placeholder="Nach Pfad filtern …" value="${h(cv.filter)}">
+        <button id="c-all">${list.length === d.removable.length ? 'Alle' : 'Gefilterte'} auswählen (${list.length})</button>
+        <button id="c-none" ${cv.sel.size ? '' : 'disabled'}>Auswahl leeren</button>
+        <button class="primary" id="c-trash" ${cv.sel.size && !state.job ? '' : 'disabled'}>${cv.sel.size} Ordner (${fmtBytes(selBytes)}) in den Papierkorb</button>
+      </div>
+      <div class="xlist">${list.slice(0, cv.limit).map((r) => `<div>
+        <input type="checkbox" data-sel="${h(r.path)}" ${cv.sel.has(r.path) ? 'checked' : ''} aria-label="auswählen">
+        ${goLink(r.path)}<span class="big-n">${fmtBytes(r.bytes)}</span>
+        <span class="muted" style="flex-basis:100%">${r.count.toLocaleString('de-DE')} Dateien${r.kept_in ? ' · Kopie bleibt z. B. in ' + goLink(r.kept_in) : ''}</span></div>`).join('')}</div>
+      ${list.length > cv.limit ? `<div class="row"><button id="c-more">Weitere anzeigen (${list.length - cv.limit})</button></div>` : ''}`
+      : '<p>Nichts, was komplett woanders liegt.</p>'}
+    </div>
+
+    ${d.missing ? `<div class="card">
+      <h3>Fehlt im Hauptbestand: ${d.missing_files.toLocaleString('de-DE')} Dateien · ${fmtBytes(d.missing_bytes)}</h3>
+      <p class="muted">Diese Inhalte gibt es außerhalb des Hauptbestands, aber nicht darin. Bevor du den Rest löschst,
+        gehören sie in den Hauptbestand (verschieben unter „Durchsuchen“). Ordner mit den meisten fehlenden Daten zuerst;
+        liegt eine Datei mehrfach außerhalb, zählt sie bei jedem Ordner.</p>
+      <div class="xlist">${d.missing.map((m) => `<div>${goLink(m.path)}<span class="muted">${m.files.toLocaleString('de-DE')} Dateien · ${fmtBytes(m.bytes)}</span></div>`).join('')}</div>
+    </div>` : ''}
+
+    <div class="card">
+      <h3>Platz nach Dateityp</h3>
+      <p class="muted">„Davon doppelt“: so viel würde frei, wenn jeder Inhalt nur einmal vorhanden wäre.</p>
+      <table class="tbl"><thead><tr><th>Typ</th><th>Dateien</th><th>Größe</th><th>davon doppelt</th></tr></thead><tbody>
+      ${d.types.map((t) => `<tr><td>${h(t.ext)}</td><td>${t.files.toLocaleString('de-DE')}</td><td>${fmtBytes(t.bytes)}</td>
+        <td>${fmtBytes(t.redundant)} <span class="muted">(${t.bytes ? Math.round(100 * t.redundant / t.bytes) : 0} %)</span></td></tr>`).join('')}
+      </tbody></table>
+    </div>`;
+
+  for (const a of el.querySelectorAll('[data-go]')) a.onclick = () => { showTab('explore'); xReveal(a.dataset.go); };
+  for (const b of el.querySelectorAll('[data-unprot]')) b.onclick = () => setProtect(b.dataset.unprot, false);
+  for (const c of el.querySelectorAll('[data-sel]')) c.onchange = () => {
+    if (c.checked) cv.sel.add(c.dataset.sel); else cv.sel.delete(c.dataset.sel);
+    renderClean();
+  };
+  const f = $('#c-filter');
+  if (f) f.oninput = () => { cv.filter = f.value; cv.limit = 100; renderClean(); $('#c-filter').focus(); };
+  const all = $('#c-all');
+  if (all) all.onclick = () => { for (const r of list) cv.sel.add(r.path); renderClean(); };
+  const none = $('#c-none');
+  if (none) none.onclick = () => { cv.sel.clear(); renderClean(); };
+  const more = $('#c-more');
+  if (more) more.onclick = () => { cv.limit += 200; renderClean(); };
+  const tr = $('#c-trash');
+  if (tr) tr.onclick = async () => {
+    const ok = await confirmBox('In den Papierkorb verschieben?',
+      `${cv.sel.size} Ordner (${fmtBytes(selBytes)}) kommen in „_twintree_Papierkorb“. Von jeder Datei darin bleibt mindestens eine Kopie woanders. Wiederherstellen geht unter „Papierkorb“.`,
+      'Verschieben');
+    if (!ok) return;
+    await act(async () => {
+      await api('/api/clean/trash', { paths: [...cv.sel] });
+      cv.sel.clear();
+      await refresh();
+    });
+  };
+}
+
+async function setProtect(path, on) {
+  await act(async () => {
+    state.settings = await api('/api/protect', { path, on });
+    cv.data = null;
+    notice(on ? path + ' ist jetzt geschützt.' : 'Schutz aufgehoben: ' + path);
+    if (tab === 'clean') await renderClean(true);
+    if (tab === 'explore') xDetail();
+  });
 }
 
 // ---------- copies ----------

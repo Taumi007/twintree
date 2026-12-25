@@ -202,7 +202,9 @@ func Serve(ctx context.Context, a *App, port int, ready func(url string)) error 
 		if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
 			return nil, err
 		}
-		return ok(a.startJob("apply", func(ctx context.Context, j *job) error { return a.runXTrash(ctx, j, d.Path) }))
+		return ok(a.startJob("apply", func(ctx context.Context, j *job) error {
+			return a.runTrash(ctx, j, []string{d.Path}, false)
+		}))
 	})
 	api("POST /api/x/move", func(r *http.Request) (any, error) {
 		var d struct {
@@ -213,6 +215,26 @@ func Serve(ctx context.Context, a *App, port int, ready func(url string)) error 
 			return nil, err
 		}
 		return ok(a.startJob("move", func(ctx context.Context, j *job) error { return a.runXMove(ctx, j, d.Path, d.Dest) }))
+	})
+	api("GET /api/clean", func(r *http.Request) (any, error) { return a.clean() })
+	api("POST /api/protect", func(r *http.Request) (any, error) {
+		var d struct {
+			Path string `json:"path"`
+			On   bool   `json:"on"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+			return nil, err
+		}
+		return a.protect(d.Path, d.On)
+	})
+	api("POST /api/clean/trash", func(r *http.Request) (any, error) {
+		var d struct {
+			Paths []string `json:"paths"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&d); err != nil {
+			return nil, err
+		}
+		return ok(a.startJob("apply", func(ctx context.Context, j *job) error { return a.runTrash(ctx, j, d.Paths, true) }))
 	})
 	mux.HandleFunc("GET /export/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("t") != token {
@@ -396,6 +418,13 @@ func (a *App) saveSettings(s Settings) (any, error) {
 		}
 	}
 	s.RemoteRoots = rr
+	prot := []string{}
+	for _, p := range s.Protect {
+		if p = strings.TrimSpace(p); p != "" {
+			prot = append(prot, p)
+		}
+	}
+	s.Protect = prot
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	reanalyze := s.MinSize != a.settings.MinSize || s.Similar != a.settings.Similar || s.MaxPairs != a.settings.MaxPairs

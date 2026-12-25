@@ -180,8 +180,15 @@ func (a *App) xInfo(p string) (any, error) {
 	for i, f := range only {
 		of = append(of, map[string]any{"rel": onlyRel[i], "size": t.Idx.Files[f].Size})
 	}
+	var prot analyze.Protection
+	a.mu.Lock()
+	if a.tree == t {
+		prot = a.protection()
+	}
+	a.mu.Unlock()
 	return map[string]any{
 		"self": entry(t, ex, d), "considered": n,
+		"protected": prot.In(d), "holds_protected": prot.Touches(d) && !prot.In(d),
 		"same": same, "contained_in": contained, "similar": similar, "same_name": names,
 		"only_here": of,
 	}, nil
@@ -235,54 +242,118 @@ func (a *App) movable(d int) error {
 	return nil
 }
 
-// runXTrash moves one folder chosen in the browser to the trash.
-func (a *App) runXTrash(ctx context.Context, j *job, p string) error {
+// runTrash moves folders chosen in the browser or the clean-up list to the
+// trash. With safe set, the folders together must leave a copy of every
+// file content (the clean-up list promises that).
+func (a *App) runTrash(ctx context.Context, j *job, paths []string, safe bool) error {
 	a.mu.Lock()
 	if a.tree == nil {
 		a.mu.Unlock()
 		return errors.New("noch kein Scan vorhanden")
 	}
-	d, err := lookup(a.byPath, p)
-	if err == nil {
-		err = a.movable(d)
+	if a.ex == nil {
+		a.ex = analyze.NewExplorer(a.tree)
 	}
-	if err != nil {
-		a.mu.Unlock()
-		return err
+	prot := a.protection()
+	type todo struct {
+		path, root, rel string
+		count           int
+		bytes           int64
 	}
-	dd := a.tree.Dirs[d]
-	root, rel, count, bytes := a.tree.Idx.Roots[dd.Root], dd.Path, dd.Count, dd.Bytes
+	var list []todo
+	var dirs []int
+	for _, p := range paths {
+		d, err := lookup(a.byPath, p)
+		if err == nil {
+			err = a.movable(d)
+		}
+		if err == nil && prot.Touches(d) {
+			err = errors.New(p + " liegt im geschützten Hauptbestand oder enthält ihn")
+		}
+		if err != nil {
+			a.mu.Unlock()
+			return err
+		}
+		dd := a.tree.Dirs[d]
+		dirs = append(dirs, d)
+		list = append(list, todo{p, a.tree.Idx.Roots[dd.Root], dd.Path, dd.Count, dd.Bytes})
+	}
+	if safe {
+		if err := a.ex.CheckRemoval(dirs, prot); err != nil {
+			a.mu.Unlock()
+			return err
+		}
+	}
 	excludes := a.idx.Excludes
 	a.mu.Unlock()
+	if len(list) == 0 {
+		return errors.New("nichts ausgewählt")
+	}
+	// Outer folders first, so a folder inside another one is skipped.
+	sort.Slice(list, func(x, y int) bool { return len(list[x].rel) < len(list[y].rel) })
 
-	a.setProgress(j, "prüfe "+p)
-	list, err := scan.Walk(ctx, p, excludes)
-	if err != nil {
-		return fmt.Errorf("nicht lesbar: %w", err)
+	batch := time.Now().Format("2006-01-02_150405")
+	var done []string
+	var moved int64
+	var errs []string
+	for n, it := range list {
+		if ctx.Err() != nil {
+			break
+		}
+		inside := false
+		for _, o := range done {
+			if strings.HasPrefix(it.path, o+string(filepath.Separator)) || strings.HasPrefix(it.path, o+"/") {
+				inside = true
+			}
+		}
+		if inside {
+			continue
+		}
+		a.setProgress(j, fmt.Sprintf("%d/%d: prüfe %s", n+1, len(list), it.path))
+		entries, err := scan.Walk(ctx, it.path, excludes)
+		if err != nil {
+			errs = append(errs, it.path+": nicht lesbar")
+			continue
+		}
+		var b int64
+		for _, e := range entries {
+			b += e.Size
+		}
+		if len(entries) != it.count || b != it.bytes {
+			errs = append(errs, it.path+" hat sich seit dem Scan verändert")
+			continue
+		}
+		a.setProgress(j, fmt.Sprintf("%d/%d: verschiebe %s", n+1, len(list), it.path))
+		e, err := moveToTrash(it.root, it.rel, batch)
+		if err != nil {
+			errs = append(errs, it.path+": "+err.Error())
+			continue
+		}
+		e.Bytes, e.Count = it.bytes, it.count
+		a.mu.Lock()
+		e.Files = a.removeFromIndex(e.Root, relOf(e))
+		a.trash = append(a.trash, e)
+		_ = writeJSON(a.path("papierkorb.json"), a.trash)
+		a.mu.Unlock()
+		done = append(done, it.path)
+		moved += it.bytes
 	}
-	var b int64
-	for _, e := range list {
-		b += e.Size
-	}
-	if len(list) != count || b != bytes {
-		return errors.New(p + " hat sich seit dem Scan verändert – bitte neu scannen")
-	}
-	a.setProgress(j, "verschiebe "+p)
-	e, err := moveToTrash(root, rel, time.Now().Format("2006-01-02_150405"))
-	if err != nil {
-		return err
-	}
-	e.Bytes, e.Count = bytes, count
 	a.setProgress(j, "aktualisiere die Übersicht …")
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	e.Files = a.removeFromIndex(e.Root, relOf(e))
-	a.trash = append(a.trash, e)
-	_ = writeJSON(a.path("papierkorb.json"), a.trash)
-	_ = index.Save(a.path("index.json.gz"), a.idx)
-	a.analyze()
-	a.lastMsg = p + " liegt jetzt im Papierkorb (" + scan.FormatBytes(bytes) + ")."
-	return nil
+	if len(done) > 0 {
+		_ = index.Save(a.path("index.json.gz"), a.idx)
+		a.analyze()
+	}
+	if len(done) == 1 && len(list) == 1 {
+		a.lastMsg = done[0] + " liegt jetzt im Papierkorb (" + scan.FormatBytes(moved) + ")."
+	} else {
+		a.lastMsg = fmt.Sprintf("%d Ordner in den Papierkorb verschoben (%s).", len(done), scan.FormatBytes(moved))
+	}
+	if len(errs) > 0 {
+		return errors.New("nicht verschoben: " + strings.Join(errs, "; ") + " – bitte neu scannen")
+	}
+	return ctx.Err()
 }
 
 // herkunft is the note written next to folders moved in the browser.

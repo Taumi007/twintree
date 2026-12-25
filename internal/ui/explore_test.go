@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -50,7 +52,7 @@ func TestExploreInfoMoveAndTrash(t *testing.T) {
 	}
 
 	// Trash the moved copy and restore it.
-	if err := a.runXTrash(context.Background(), &job{}, dest); err != nil {
+	if err := a.runTrash(context.Background(), &job{}, []string{dest}, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(dest); !os.IsNotExist(err) {
@@ -65,7 +67,50 @@ func TestExploreInfoMoveAndTrash(t *testing.T) {
 	if _, ok := a.byPath[dest]; !ok {
 		t.Fatal("restore did not re-add to index")
 	}
-	if err := a.runXTrash(context.Background(), &job{}, root); err == nil {
+	if err := a.runTrash(context.Background(), &job{}, []string{root}, false); err == nil {
 		t.Fatal("root may not be trashed")
+	}
+}
+
+func TestCleanListAndProtection(t *testing.T) {
+	a, root := setup(t)
+	fotos := filepath.Join(root, "Fotos")
+	if _, err := a.protect(fotos, true); err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.clean()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, it := range res.(map[string]any)["removable"].([]removalView) {
+		paths = append(paths, it.Path)
+		if it.KeptIn == "" {
+			t.Errorf("%s: no kept copy", it.Path)
+		}
+	}
+	sort.Strings(paths)
+	// Backup (both photo copies) and Projekt_v1 (all in v2) can go; the
+	// protected Fotos never.
+	want := []string{filepath.Join(root, "Backup"), filepath.Join(root, "Projekt_v1")}
+	if !reflect.DeepEqual(paths, want) {
+		t.Fatalf("removable = %v, want %v", paths, want)
+	}
+	if err := a.runTrash(context.Background(), &job{}, []string{fotos}, true); err == nil {
+		t.Fatal("protected folder trashed")
+	}
+	if err := a.runTrash(context.Background(), &job{}, paths, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(fotos, "a.jpg")); err != nil {
+		t.Fatal("protected copy gone")
+	}
+	if len(a.trash) != 2 {
+		t.Fatalf("trash = %d", len(a.trash))
+	}
+	// Now Fotos is the only copy: nothing more can go.
+	res, _ = a.clean()
+	if n := len(res.(map[string]any)["removable"].([]removalView)); n != 0 {
+		t.Fatalf("still %d removable", n)
 	}
 }

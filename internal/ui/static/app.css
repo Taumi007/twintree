@@ -134,3 +134,7 @@ code { font-family: var(--mono); font-size: 13px; background: var(--soft); paddi
 .crumbs a { color: var(--accent); cursor: pointer; }
 @media (max-width: 700px) { .col { width: 82vw; } .cols { height: 46vh; } }
 main { min-width: 0; } .crumbs, .xlist .path { overflow-wrap: anywhere; }
+.tbl { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+.tbl th, .tbl td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.tbl th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+.xlist input[type=checkbox] { width: 20px; height: 20px; }

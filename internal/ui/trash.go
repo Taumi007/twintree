@@ -119,9 +119,12 @@ func (a *App) plan() []PlanItem {
 			}
 		}
 	}
+	prot := a.protection()
 	for i := range items {
 		it := &items[i]
-		if a.tree.Dirs[it.dir].Parent < 0 {
+		if prot.Touches(it.dir) {
+			it.Conflict = "Liegt im geschützten Hauptbestand oder enthält ihn."
+		} else if a.tree.Dirs[it.dir].Parent < 0 {
 			it.Conflict = "Ein durchsuchter Hauptordner wird nie verschoben."
 		} else if a.unmapped(a.tree.Dirs[it.dir].Root) {
 			it.Conflict = "Für diese NAS-Freigabe ist noch kein Netzwerkpfad eingetragen (unter „Start“), " +

@@ -37,6 +37,10 @@ type Settings struct {
 	Mode        string        `json:"mode"`
 	SSH         remote.Config `json:"ssh"`
 	RemoteRoots []RemoteRoot  `json:"remote_roots"`
+
+	// Protect are folders (display paths) that are kept for sure: nothing
+	// in them is offered for removal or moved.
+	Protect []string `json:"protect"`
 }
 
 // RemoteRoot is a folder on the NAS and where this computer reaches it
@@ -51,7 +55,7 @@ func defaultSettings() Settings {
 		Workers: 4, Walkers: 16, UseDefaultExcludes: true,
 		MinSize: "1MB", Similar: 0.5, MaxPairs: 500,
 		Mode: "local", SSH: remote.Config{User: "root", Port: 22},
-		Roots: []string{}, Excludes: []string{}, RemoteRoots: []RemoteRoot{},
+		Roots: []string{}, Excludes: []string{}, RemoteRoots: []RemoteRoot{}, Protect: []string{},
 	}
 }
 
@@ -97,13 +101,14 @@ type App struct {
 	decisions Decisions
 	trash     []TrashEntry
 
-	idx    *index.Index
-	tree   *analyze.Tree
-	groups []analyze.Group
-	pairs  []analyze.Pair
-	pinfo  []pairInfo
-	byPath map[string]int    // display path -> folder id
-	ex     *analyze.Explorer // built on first use by the browser
+	idx        *index.Index
+	tree       *analyze.Tree
+	groups     []analyze.Group
+	pairs      []analyze.Pair
+	pinfo      []pairInfo
+	byPath     map[string]int    // display path -> folder id
+	ex         *analyze.Explorer // built on first use by the browser
+	cleanCache *cleanResult
 
 	known     remote.KnownHosts
 	password  string // SSH password, only in memory
@@ -132,6 +137,9 @@ func New(dir, version string) (*App, error) {
 	}
 	if a.settings.RemoteRoots == nil {
 		a.settings.RemoteRoots = []RemoteRoot{}
+	}
+	if a.settings.Protect == nil {
+		a.settings.Protect = []string{}
 	}
 	if a.settings.Mode == "" {
 		a.settings.Mode = "local"
@@ -183,7 +191,7 @@ func (a *App) options() analyze.Options {
 
 // analyze recomputes groups and pairs from the index. Caller holds a.mu.
 func (a *App) analyze() {
-	a.ex = nil
+	a.ex, a.cleanCache = nil, nil
 	if a.idx == nil {
 		a.tree, a.groups, a.pairs, a.pinfo, a.byPath = nil, nil, nil, nil, nil
 		return
@@ -223,21 +231,27 @@ func (a *App) suggest(g analyze.Group) string {
 	best, bestScore := "", 1<<30
 	for _, d := range g.Dirs {
 		p := a.tree.Display(d)
-		score := a.tree.Dirs[d].Depth*10 + len(p)/20
-		for _, w := range strings.FieldsFunc(strings.ToLower(a.tree.Dirs[d].Path), func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-		}) {
-			switch w {
-			case "kopie", "copy", "backup", "backups", "sicherung", "alt", "old", "duplikat",
-				"duplicate", "tmp", "temp", "bak", "1", "2", "3":
-				score += 1000
-			}
-		}
+		score := a.tree.Dirs[d].Depth*10 + len(p)/20 + 1000*copyWords(a.tree.Dirs[d].Path)
 		if score < bestScore || (score == bestScore && p < best) {
 			best, bestScore = p, score
 		}
 	}
 	return best
+}
+
+// copyWords counts the words in a path that suggest a copy or backup.
+func copyWords(p string) int {
+	n := 0
+	for _, w := range strings.FieldsFunc(strings.ToLower(p), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		switch w {
+		case "kopie", "copy", "backup", "backups", "sicherung", "sich", "alt", "old", "duplikat",
+			"duplicate", "tmp", "temp", "bak", "onedrive", "1", "2", "3":
+			n++
+		}
+	}
+	return n
 }
 
 // startJob runs fn in the background unless a job is running.
